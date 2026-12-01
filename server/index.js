@@ -53,7 +53,7 @@ import aiRoutes from './routes/ai.js';
 import playbookRoutes from './routes/playbook.js';
 import compensationRoutes from './routes/compensation.js';
 import { seedBdPlaybook } from './services/playbook.js';
-import { grandfatherGates } from './staffing.js';
+import { grandfatherGates, qualifyPastProspecting } from './staffing.js';
 import { linkGoogleSolution } from './leads.js';
 
 ensureGsaRates();
@@ -158,5 +158,7 @@ const port = Number(process.env.PORT) || 3001;
 {
   const let_through = grandfatherGates(); // once: tickets already past the gate when gate reviews began
   if (let_through) console.log(`Gate reviews: ${let_through} tickets grandfathered through the Initial Gate`);
+  const qualified = qualifyPastProspecting(); // once: tickets past Prospecting that never had an Initial Gate Review
+  if (qualified) console.log(`Gate reviews: ${qualified} tickets past Prospecting qualified with a minimum passing Initial Gate Review`);
 }
 app.listen(port, () => console.log(`KIT API listening on http://localhost:${port}`));
