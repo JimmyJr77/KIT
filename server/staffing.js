@@ -264,12 +264,14 @@ export function grandfatherGates() {
 /**
  * Once: every open pipeline ticket already past Prospecting (in a qualified stage, as reports count it) that has not been
  * through an Initial Gate Review is qualified. Each gets a done review holding the least that passes (the required gates a
- * Yes, each scored test at the minimum, the Technical Fit approved); the empty form left waiting from its time in
- * Prospecting is used for that when it's there. A ticket with a review anyone has submitted, finished or put anything into
- * is left exactly as it is, passed or not. Nothing is tagged, alerted or sent to Pipedrive. Returns how many it qualified.
+ * Yes, each scored test at the minimum, the Technical Fit approved); an open review nobody has put anything into (the form
+ * left waiting from its time in Prospecting, or one queued by an Initial Gate tag and never filled in) is used for that when
+ * it's there, and its tag comes off the ticket as it does when any review is marked done. A ticket with a review anyone has
+ * finished or put anything into is left exactly as it is, passed or not. Nobody is alerted. Returns how many it qualified.
+ * (The first run only used unsubmitted forms, so it runs once more.)
  */
 export function qualifyPastProspecting() {
-  if (getSetting('gate_past_prospecting_qualified') === '1') return 0;
+  if (getSetting('gate_past_prospecting_qualified') === '2') return 0;
   const stage = reportStager();
   const rule = gateRule();
   const minimum = cleanQualification({});
@@ -285,14 +287,17 @@ export function qualifyPastProspecting() {
       .filter((t) => QUALIFIED_STAGES.includes(stage.of(t.pipeline_id, t.pipeline_status)))
       .forEach((t) => {
         const mine = reviews.all(t.id, GATE_TYPE);
-        const untouched = (p) => p.draft && !p.completed_at && !hasWork(p);
+        const untouched = (p) => !p.completed_at && !p.gate_override && !hasWork(p);
         if (!mine.every(untouched)) return; // it has been through one: left alone
         const why = `Qualified automatically: already in ${t.pipeline_status}, past Prospecting, with no Initial Gate Review, so it was entered as passing the Initial Gate.`;
-        if (mine.length) fill.run(json.str(minimum), why, mine[0].id);
-        else insert.run(t.id, GATE_TYPE, json.str(cleanReviews({})), why, json.str(minimum));
+        if (mine.length) {
+          fill.run(json.str(minimum), why, mine[0].id);
+          db.prepare('DELETE FROM ticket_process_steps WHERE ticket_id = ? AND step_type = ? AND id != ?').run(t.id, GATE_TYPE, mine[0].id); // other empty ones
+          settleTag(t.id, GATE_TYPE);
+        } else insert.run(t.id, GATE_TYPE, json.str(cleanReviews({})), why, json.str(minimum));
         n += 1;
       });
-    setSetting('gate_past_prospecting_qualified', '1');
+    setSetting('gate_past_prospecting_qualified', '2');
     return n;
   })();
 }
