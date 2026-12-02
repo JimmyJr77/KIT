@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { DndContext, DragOverlay, PointerSensor, KeyboardSensor, useSensor, useSensors, useDroppable, closestCorners, closestCenter } from '@dnd-kit/core';
 import { SortableContext, useSortable, arrayMove, rectSortingStrategy, verticalListSortingStrategy, sortableKeyboardCoordinates } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import { Building2, Plus, Pencil, Trash2, Star, X, Search, GripVertical, Check, Sparkles } from 'lucide-react';
+import { Building2, Plus, Pencil, Trash2, Star, X, Search, GripVertical, Check } from 'lucide-react';
 import { api } from '../lib/api.js';
 import { usd } from '../lib/travelCalc.js';
 import SidePanel from './SidePanel.jsx';
@@ -446,20 +446,13 @@ function SortableAccountTicket({ n, ticket: t, edit, onOpen, onRemove }) {
   );
 }
 
-/** The pawn's pane: the foothold strategies and the AI strategy session. */
+/** The pawn's pane: the foothold strategies and the organization's objectives. */
 function StrategyDrawer({ account, organization, edit, save, onClose }) {
   return (
     <DrawerShell title="Strategy" subtitle={account.name} onClose={onClose}>
       <div className="space-y-5">
         <AccountStrategies account={account} edit={edit} save={save} />
         <CrmObjectives organization={organization} account />
-        {edit && (
-          <div className="rounded-lg border-2 border-dashed border-slate-200 px-4 py-4">
-            <h3 className="flex items-center gap-1.5 text-sm font-semibold text-slate-800"><Sparkles size={15} className="text-brand-600" /> AI strategy session</h3>
-            <p className="mt-1 mb-3 text-xs text-slate-500">Coming soon: work through a foothold strategy for {account.name} with AI.</p>
-            <button type="button" className="btn text-xs" disabled>Start AI strategy session</button>
-          </div>
-        )}
       </div>
     </DrawerShell>
   );
