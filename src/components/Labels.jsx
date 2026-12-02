@@ -125,21 +125,56 @@ export function MarketingTag({ state }) {
   );
 }
 
-/** The tags KIT works out for a ticket (`unq`, `qualified` and `marketing` on it), in order. Never editable. */
-export function AutoTags({ unq, qualified, marketing }) {
-  return <>{unq && <UnqTag />}{qualified && <QualifiedTag />}<MarketingTag state={marketing} /></>;
+/** The Priority tag as cards draw it: the ticket is on someone's priority tickets. */
+export function PriorityTag() {
+  return (
+    <span className="inline-flex items-center gap-0.5 rounded-full bg-amber-100 px-1.5 py-px text-[11px] font-semibold text-amber-800">
+      <Star size={10} className="fill-amber-500 text-amber-500" /> Priority
+    </span>
+  );
+}
+
+/**
+ * Auto-tags: the tags KIT works out and puts on a ticket itself. Nobody adds or removes them, and they are KIT's alone:
+ * never tags in the tag list, and never sent to Pipedrive. Each can be kept off cards like any tag, under a key no tag
+ * name can take. [key, chip, what puts it on].
+ */
+export const AUTO_TAG_KEYS = { unq: '::unqualified', qualified: '::qualified', requested: '::marketing requested', supported: '::marketing supported' };
+export const AUTO_TAGS = [
+  [PRIORITY_TAG_KEY, <PriorityTag key="p" />, 'On someone’s priority tickets'],
+  [AUTO_TAG_KEYS.unq, <UnqTag key="u" />, 'In a qualified stage with no passed Initial Gate Review'],
+  [AUTO_TAG_KEYS.qualified, <QualifiedTag key="q" />, 'Passed its Initial Gate Review, still in Prospecting'],
+  [AUTO_TAG_KEYS.requested, <MarketingTag key="mr" state="requested" />, 'A marketing request is for the ticket'],
+  [AUTO_TAG_KEYS.supported, <MarketingTag key="ms" state="supported" />, 'Marketing finished the work it took on'],
+];
+
+/**
+ * The tags KIT works out for a ticket (`unq`, `qualified` and `marketing` on it), in order. Never editable. `off` (the
+ * viewer's hidden tags, on cards and lists) leaves out the ones they've turned off.
+ */
+export function AutoTags({ unq, qualified, marketing, off = [] }) {
+  const on = (key) => !off.includes(key);
+  return (
+    <>
+      {unq && on(AUTO_TAG_KEYS.unq) && <UnqTag />}
+      {qualified && on(AUTO_TAG_KEYS.qualified) && <QualifiedTag />}
+      {AUTO_TAG_KEYS[marketing] && on(AUTO_TAG_KEYS[marketing]) && <MarketingTag state={marketing} />}
+    </>
+  );
 }
 
 /**
  * A row of tags, for ticket cards. With `card` (pipeline cards, and the SAC and Close to closing lists), tags the viewer has
  * turned off for cards are left out.
- * `unq`, `qualified` and `marketing` lead the row with the tags KIT works out, which are never left out.
+ * `unq`, `qualified` and `marketing` lead the row with the tags KIT works out (the auto-tags), left out the same way.
  */
 export function LabelList({ labels, className = '', card = false, unq = false, qualified = false, marketing = null }) {
   const off = useHiddenCardTags();
   const shown = (card ? (labels || []).filter((l) => !off.includes(String(l).toLowerCase())) : labels) || [];
-  if (!shown.length && !unq && !qualified && !marketing) return null;
-  return <div className={`flex flex-wrap gap-1 ${className}`}><AutoTags unq={unq} qualified={qualified} marketing={marketing} />{shown.map((l) => <LabelChip key={l} name={l} />)}</div>;
+  const autoOff = card ? off : [];
+  const auto = (unq && !autoOff.includes(AUTO_TAG_KEYS.unq)) || (qualified && !autoOff.includes(AUTO_TAG_KEYS.qualified)) || (AUTO_TAG_KEYS[marketing] && !autoOff.includes(AUTO_TAG_KEYS[marketing]));
+  if (!shown.length && !auto) return null;
+  return <div className={`flex flex-wrap gap-1 ${className}`}><AutoTags unq={unq} qualified={qualified} marketing={marketing} off={autoOff} />{shown.map((l) => <LabelChip key={l} name={l} />)}</div>;
 }
 
 /**
@@ -289,6 +324,7 @@ export function CardTagSettings() {
   const labels = useLabels();
   const off = useHiddenCardTags();
   const isOff = (l) => off.includes(l.name.toLowerCase());
+  const autoOn = AUTO_TAGS.filter(([key]) => !off.includes(key)).length;
   const set = (names, show) => {
     const lower = names.map((n) => n.toLowerCase());
     setHiddenCardTags(show ? off.filter((n) => !lower.includes(n)) : [...off, ...lower]);
@@ -296,17 +332,30 @@ export function CardTagSettings() {
   return (
     <div className="space-y-4">
       <p className="rounded-lg bg-slate-50 p-3 text-xs leading-snug text-slate-600">
-        Untick a tag to keep it off the cards on the board. It stays on the ticket: you still see it when you open one, and the tag filter still finds it.
+        Untick a tag to keep it off the cards on the board and the SAC and Close to closing lists. It stays on the ticket: you still see it when you open one, and the tag filter still finds it.
         This is your own view, kept in this browser.
       </p>
+      {/* Auto-tags: the ones KIT puts on itself. Hidden like any other; they are never tags in Pipedrive. */}
       <section className="rounded-lg border border-slate-200">
-        <label className="flex cursor-pointer items-center gap-2 px-3 py-2 hover:bg-slate-50">
-          <input type="checkbox" className="h-4 w-4 accent-brand-600" checked={!off.includes(PRIORITY_TAG_KEY)} onChange={(e) => set([PRIORITY_TAG_KEY], e.target.checked)} />
-          <span className="inline-flex items-center gap-0.5 rounded-full bg-amber-100 px-1.5 py-px text-[11px] font-semibold text-amber-800">
-            <Star size={10} className="fill-amber-500 text-amber-500" /> Priority
-          </span>
-          <span className="ml-auto text-xs text-slate-400">On someone’s priority tickets</span>
+        <label className="flex cursor-pointer items-center gap-2 border-b border-slate-200 bg-slate-50 px-3 py-2">
+          <input type="checkbox" className="h-4 w-4 accent-brand-600" checked={autoOn === AUTO_TAGS.length}
+            ref={(el) => { if (el) el.indeterminate = autoOn > 0 && autoOn < AUTO_TAGS.length; }}
+            onChange={(e) => set(AUTO_TAGS.map(([key]) => key), e.target.checked)} aria-label="Show every auto-tag on cards" />
+          <span className="text-sm font-semibold text-slate-800">Auto-tags</span>
+          <span className="text-xs text-slate-400">KIT adds these itself; they aren’t sent to Pipedrive</span>
+          <span className="ml-auto text-xs text-slate-500">{autoOn} of {AUTO_TAGS.length} shown</span>
         </label>
+        <ul className="divide-y divide-slate-100">
+          {AUTO_TAGS.map(([key, chip, about]) => (
+            <li key={key}>
+              <label className="flex cursor-pointer items-center gap-2 px-3 py-1.5 hover:bg-slate-50">
+                <input type="checkbox" className="h-4 w-4 accent-brand-600" checked={!off.includes(key)} onChange={(e) => set([key], e.target.checked)} />
+                {chip}
+                <span className="ml-auto text-xs text-slate-400">{about}</span>
+              </label>
+            </li>
+          ))}
+        </ul>
       </section>
       {!labels.length && <p className="text-sm text-slate-400">No tags yet.</p>}
       {byCategory(labels).map((g) => {
