@@ -320,7 +320,9 @@ export default function Travel() {
           </thead>
           <tbody>
             {sorted.map((t) => (
-              <tr key={t.id} className="cursor-pointer border-t border-slate-100 hover:bg-brand-50/40" onClick={() => setEditing(t)}>
+              <tr key={t.id} className="cursor-pointer border-t border-slate-100 hover:bg-brand-50/40"
+                onClick={() => (t.can_approve && t.approval === 'pending' ? navigate(`/travel/decision/${t.id}`) : setEditing(t))}
+                title={t.can_approve && t.approval === 'pending' ? 'Waiting on your approval: review and decide' : undefined}>
                 <td className="px-4 py-3 font-medium">{t.traveler_name}</td>
                 <td className="px-4 py-3 text-slate-600">{t.team_name || '—'}</td>
                 <td className="px-4 py-3"><div className="flex flex-wrap gap-1">{t.purposes.map((p) => <span key={p} className="chip">{p}</span>)}</div></td>

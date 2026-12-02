@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { ArrowLeft, Plane, TrainFront, Car, CarFront, Hotel, Utensils, Plus, Trash2, RefreshCw, Info, CalendarDays, CheckCircle2, XCircle, Clock } from 'lucide-react';
 import { api } from '../lib/api.js';
 import { useAuth } from '../lib/auth.jsx';
-import { PURPOSES, quarterFor, tripCosts, lodgingSegmentCost, mieCost, usd, nightsBetween, DEFAULT_HOTEL_TAX_PCT, FEE_PER, MAX_LAYOVERS, flightPrefs, hourLabel, eventTripDates, flightLimitsChanged } from '../lib/travelCalc.js';
+import { PURPOSES, PURPOSE_FIELDS, quarterFor, tripCosts, lodgingSegmentCost, mieCost, usd, nightsBetween, DEFAULT_HOTEL_TAX_PCT, FEE_PER, MAX_LAYOVERS, flightPrefs, hourLabel, eventTripDates, flightLimitsChanged } from '../lib/travelCalc.js';
 import UserCombobox from '../components/UserCombobox.jsx';
 import Money from '../components/Money.jsx';
 import { LockButton, EstimateLockPanel } from '../components/EstimateLock.jsx';
@@ -42,6 +43,7 @@ export function newTrip(userId, mileageRate, from) {
     location_from: { ...EMPTY_LOCATION, ...from?.location },
     location_to: { ...EMPTY_LOCATION },
     details: '',
+    purpose: Object.fromEntries(PURPOSE_FIELDS.map(([k]) => [k, ''])),
     date_from: '',
     date_to: '',
     airfare: { mode: 'estimated', tripType: 'round-trip', ...flightPrefs(from?.flight), origin: from?.airport || '', destination: '', departDate: '', returnDate: '', datesCustom: false, estimate: null, bookedAmount: '', airline: '', confirmation: '' },
@@ -198,9 +200,16 @@ export default function TripForm({ initial, users, teams, meta, onClose, onSaved
                 </div>
               </div>
             </div>
+            {/* What whoever approves the request reads first, on its decision page. */}
+            {PURPOSE_FIELDS.map(([k, label, hint]) => (
+              <div key={k}>
+                <label className="label" htmlFor={`purpose-${k}`}>{label}</label>
+                <textarea id={`purpose-${k}`} className="input min-h-16" value={trip.purpose?.[k] || ''} onChange={(e) => patchIn('purpose', { [k]: e.target.value })} placeholder={hint} />
+              </div>
+            ))}
             <div>
               <label className="label">Details</label>
-              <textarea className="input min-h-20" value={trip.details || ''} onChange={(e) => patch({ details: e.target.value })} placeholder="Meetings, agenda, opportunities supported…" />
+              <textarea className="input min-h-20" value={trip.details || ''} onChange={(e) => patch({ details: e.target.value })} placeholder="Agenda, opportunities supported, anything else worth knowing…" />
             </div>
           </section>
 
@@ -408,7 +417,7 @@ export function ApprovalBadge({ approval }) {
  * Where the travel request stands. A lead of one of the traveler's teams approves or declines it; a change to who,
  * when, where, or the cost after that sends it back for approval.
  */
-function Approval({ trip, onDecided }) {
+export function Approval({ trip, onDecided, review = true }) {
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -441,6 +450,7 @@ function Approval({ trip, onDecided }) {
       {trip.approval === 'pending' && !trip.can_approve && <p className="text-xs text-slate-500">Waiting on a lead of the traveler’s team.</p>}
       {trip.can_approve && (
         <div className="space-y-2 border-t border-slate-200 pt-2">
+          {review && <Link to={`/travel/decision/${trip.id}`} className="block text-xs font-medium text-brand-600 hover:underline">See this request against the team’s travel spend →</Link>}
           <textarea className="input min-h-14 text-sm" placeholder="Note to the traveler (optional)" value={note} onChange={(e) => setNote(e.target.value)} />
           {error && <p className="text-xs text-red-600">{error}</p>}
           <div className="flex gap-2">

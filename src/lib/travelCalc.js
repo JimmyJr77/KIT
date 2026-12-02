@@ -2,6 +2,20 @@
 
 export const PURPOSES = ['Internal', 'Client', 'Partner', 'Conference', 'Other'];
 
+/** What a trip is for, in the traveler's words: [key on trip.purpose, label, hint]. Whoever approves the request reads these. */
+export const PURPOSE_FIELDS = [
+  ['outcomes', 'What we expect to get out of it', 'The result this trip should produce: a decision, a signed deal, a proposal shaped, a relationship opened…'],
+  ['meeting', 'Who we expect to meet', 'People and organizations, and which of them are confirmed'],
+  ['lined_up', 'What we have lined up', 'Meetings on the calendar, demos, briefings, dinners, booth time…'],
+];
+
+/** The month `n` months after "YYYY-MM" (before it when negative). */
+export function shiftMonth(ym, n) {
+  const [y, m] = ym.split('-').map(Number);
+  const i = y * 12 + (m - 1) + n;
+  return `${Math.floor(i / 12)}-${String((i % 12) + 1).padStart(2, '0')}`;
+}
+
 const MS_DAY = 86400000;
 const toDate = (iso) => new Date(`${iso}T00:00:00Z`);
 const toIso = (d) => d.toISOString().slice(0, 10);

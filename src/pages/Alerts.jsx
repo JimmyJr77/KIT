@@ -48,14 +48,14 @@ export default function Alerts() {
     await api.put(`/alerts/${a.id}/read`);
     alertsChanged();
   };
-  // Delivery alerts go straight to the contract, travel alerts to the request (an approved one opens its actual costs
-  // here instead); the rest open in the side pane.
+  // Delivery alerts go straight to the contract, a travel request to its decision page, a decision to the request (an
+  // approved one opens its actual costs here instead); the rest open in the side pane.
   const select = (a) => {
     markRead(a);
     if (isDelivery(a)) return a.program_id && navigate(`/delivery?open=${a.program_id}`);
     if (a.kind === 'pipedrive_file_hold') return navigate('/settings?tab=admin');
     if (isApproved(a)) return api.get(`/travel/${a.trip_id}`).then((d) => setLockTrip(d.trip)).catch(() => navigate(`/travel?open=${a.trip_id}`));
-    if (isTravel(a)) return a.trip_id && navigate(`/travel?open=${a.trip_id}`);
+    if (isTravel(a)) return a.trip_id && navigate(a.kind === 'travel_request' ? `/travel/decision/${a.trip_id}` : `/travel?open=${a.trip_id}`);
     setOpen(a);
   };
   const go = (a, url) => { markRead(a); navigate(url); };
@@ -175,7 +175,7 @@ export default function Alerts() {
                 ) : isTravel(a) && a.trip_id && (
                   <button type="button" onClick={(e) => { e.stopPropagation(); select(a); }}
                     className="mt-2 flex items-center gap-1 text-xs font-medium text-brand-600 hover:underline">
-                    Open travel request <ArrowRight size={12} />
+                    {a.kind === 'travel_request' ? 'Review and decide' : 'Open travel request'} <ArrowRight size={12} />
                   </button>
                 )}
                 {isDelivery(a) && a.program_id && (

@@ -105,6 +105,8 @@ First name, last name, email, phone (formatted as `xxx-xxx-xxxx` while you type)
 ### Travel
 - **Traveler:** a single-select search box with a team filter dropdown, covering every user who has a profile.
 - **General purpose:** multi-select. Options are Internal, Client, Partner, Conference, and Other.
+- **Purpose:** three free-text fields beside Details: what we expect to get out of the trip, who we expect to meet, and what we have lined up.
+- **Approval:** a request waiting on you opens its decision page (`/travel/decision/:id`), from the alert or from the Travel list. It shows the purpose, the estimated costs, estimated and actual spend for the trip's month and quarter, average monthly actual spend, and the average for that calendar month in earlier years, each for the requester and for their team. Approve or decline there.
 - **Locations:** domestic trips take City and State. International trips take City, State/Province, and Country.
 - **Quarter:** set automatically from Date From (calendar year), e.g. `2026 Q4`.
 - **Airfare:** choose Estimated (Airfare MCP), Booked, or No Air Travel. Estimates re-run when the route or dates change. Dates default to the trip dates and can be edited. Each trip can also set its earliest and latest departure (default 10am–8pm) and max layovers (default direct); these apply each way. Set your own defaults for new trips under **Settings** on the Travel page.

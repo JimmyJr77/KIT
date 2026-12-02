@@ -389,6 +389,9 @@ addColumn('trips', 'events', "TEXT NOT NULL DEFAULT '[]'");
 // A trip's locked estimate: { costs: { airfare, train, pov, car, lodging, mie, events }, override, total }. While set,
 // total_estimate holds its total, and neither re-pricing nor edits to the trip change it. NULL when unlocked.
 addColumn('trips', 'locked_estimate', 'TEXT');
+// What a trip is for, beyond its general purpose: { outcomes, meeting, lined_up } (see PURPOSE_FIELDS). An approver reads
+// these on the request's decision page.
+addColumn('trips', 'purpose', "TEXT NOT NULL DEFAULT '{}'");
 // Swim lanes on the Tickets page (todo | in_work | stale | done). Work tickets keep the lane people put them in;
 // pipeline tickets move on their own from their activity unless lane_locked holds them where they are.
 addColumn('tickets', 'lane', 'TEXT');

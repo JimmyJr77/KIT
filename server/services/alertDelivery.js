@@ -76,6 +76,7 @@ export function alertText(a) {
 
   const path = isDelivery(a) && a.program_id ? `/delivery?open=${a.program_id}`
     : a.kind === 'pipedrive_file_hold' ? '/settings?tab=admin'
+    : a.kind === 'travel_request' && a.trip_id ? `/travel/decision/${a.trip_id}`
     : isTravel(a) && a.trip_id ? `/travel?open=${a.trip_id}`
     : (a.kind === 'comment' || a.kind === 'mention') && a.ticket_id && (a.comment_id || a.note_id) ? `/tickets?open=${a.ticket_id}&focus=${a.comment_id ? `c-${a.comment_id}` : `n-${a.note_id}`}`
     : '/alerts';

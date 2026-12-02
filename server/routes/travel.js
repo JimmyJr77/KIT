@@ -3,11 +3,11 @@ import { db, json, withTeams } from '../db.js';
 import { estimateFlight, estimateCar, mcpStatus, VEHICLE_CLASSES, placeLabel } from '../services/estimators.js';
 import { mileageRate } from '../services/gsa.js';
 import { focusTravel } from '../focus.js';
-import { quarterFor, tripCosts, upcomingQuarters, lockTotal, LOCK_FIELDS, PURPOSES, flightPrefs, isQuarter, quarterStart, quarterMonths } from '../../src/lib/travelCalc.js';
+import { quarterFor, tripCosts, upcomingQuarters, lockTotal, LOCK_FIELDS, PURPOSES, flightPrefs, isQuarter, quarterStart, quarterMonths, shiftMonth } from '../../src/lib/travelCalc.js';
 
 const r = Router();
 
-const JSON_COLS = { purposes: [], location_from: {}, location_to: {}, airfare: {}, pov: {}, car: {}, lodging: [], mie: {}, events: [] };
+const JSON_COLS = { purposes: [], location_from: {}, location_to: {}, airfare: {}, pov: {}, car: {}, lodging: [], mie: {}, events: [], purpose: {} };
 
 function hydrate(row) {
   if (!row) return null;
@@ -238,6 +238,58 @@ r.get('/:id', (req, res) => {
   const trip = hydrate(db.prepare(`${SELECT} WHERE t.id = ?`).get(req.params.id));
   if (!trip) return res.status(404).json({ error: 'Not found' });
   res.json({ trip: withApproval(req.user)(trip) });
+});
+
+/**
+ * What an approver weighs a travel request against: the trip, and travel spend around it for the requester and for
+ * their team (everyone whose travel counts in one of the requester's travel teams; all travelers when they have none).
+ *  - totals: estimated and actual spend in the trip's month and quarter (a trip counts in the month it starts, as on
+ *    the Travel page, so the estimates include this trip).
+ *  - averages: actual spend per month over the last twelve full months, or since actual costs were first entered.
+ *  - sameMonth: actual spend in the trip's calendar month in each earlier year on record, and its average.
+ * Focus doesn't narrow this: a decision needs the team's figures.
+ */
+r.get('/:id/decision', (req, res) => {
+  const trip = hydrate(db.prepare(`${SELECT} WHERE t.id = ?`).get(req.params.id));
+  if (!trip) return res.status(404).json({ error: 'Not found' });
+  const teams = db.prepare(`SELECT t.id, t.name FROM user_teams ut JOIN teams t ON t.id = ut.team_id
+    WHERE ut.user_id = ? AND ut.in_travel = 1 ORDER BY t.name`).all(trip.traveler_id);
+  const WHO = {
+    requester: `x.traveler_id = ${Number(trip.traveler_id)}`,
+    team: teams.length ? `x.traveler_id IN (SELECT user_id FROM user_teams WHERE in_travel = 1 AND team_id IN (${teams.map((t) => Number(t.id)).join(',')}))` : '1',
+  };
+  const byMonth = (sql) => new Map(db.prepare(sql).all().map((m) => [m.month, m]));
+  const groups = Object.fromEntries(Object.entries(WHO).map(([who, where]) => [who, {
+    estimated: byMonth(`SELECT substr(x.date_from, 1, 7) AS month, COUNT(*) AS trips, COALESCE(SUM(x.total_estimate), 0) AS total FROM trips x WHERE ${where} GROUP BY 1`),
+    actual: byMonth(`SELECT substr(x.spent_on, 1, 7) AS month, COUNT(*) AS entries, SUM(x.amount) AS total FROM travel_actuals x WHERE ${where} GROUP BY 1`),
+  }]));
+  const sum = (who, kind, months, key = 'total') => months.reduce((s, m) => s + (groups[who][kind].get(m)?.[key] || 0), 0);
+  const both = (fn) => ({ requester: fn('requester'), team: fn('team') });
+  const span = (months) => both((who) => ({ estimated: sum(who, 'estimated', months), trips: sum(who, 'estimated', months, 'trips'), actual: sum(who, 'actual', months) }));
+
+  const month = trip.date_from.slice(0, 7);
+  const thisMonth = new Date().toLocaleDateString('en-CA').slice(0, 7);
+  const first = db.prepare('SELECT MIN(substr(spent_on, 1, 7)) AS m FROM travel_actuals').get().m; // when actual costs begin
+  // Full months only: the current one is still being spent in.
+  const window = [];
+  if (first) for (let m = shiftMonth(thisMonth, -12) > first ? shiftMonth(thisMonth, -12) : first; m < thisMonth; m = shiftMonth(m, 1)) window.push(m);
+  const years = [];
+  if (first) for (let y = Number(first.slice(0, 4)); y <= Number(thisMonth.slice(0, 4)); y++) {
+    const m = `${y}-${month.slice(5)}`;
+    if (m >= first && m < thisMonth && m !== month) years.push({ year: y, ...both((who) => sum(who, 'actual', [m])) });
+  }
+  const mean = (xs) => (xs.length ? xs.reduce((s, x) => s + x, 0) / xs.length : null);
+
+  res.json({
+    trip: withApproval(req.user)(trip),
+    event_name: (trip.event_id && db.prepare('SELECT name FROM events WHERE id = ?').get(trip.event_id)?.name) || null,
+    team: { names: teams.map((t) => t.name) },
+    month,
+    quarter: trip.quarter,
+    totals: { month: span([month]), quarter: span(quarterMonths(trip.quarter)) },
+    averages: { from: window[0] || null, to: window[window.length - 1] || null, months: window.length, ...both((who) => (window.length ? sum(who, 'actual', window) / window.length : null)) },
+    sameMonth: { years, ...both((who) => mean(years.map((y) => y[who]))) },
+  });
 });
 
 r.post('/', (req, res) => {

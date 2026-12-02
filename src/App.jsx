@@ -5,6 +5,7 @@ import ProcessingScanner from './components/ProcessingScanner.jsx';
 import Login from './pages/Login.jsx';
 import Profile from './pages/Profile.jsx';
 import Travel from './pages/Travel.jsx';
+import TripDecision from './pages/TripDecision.jsx';
 import WeeklyPriorities from './pages/WeeklyPriorities.jsx';
 import Tickets from './pages/Tickets.jsx';
 import Dashboard from './pages/Dashboard.jsx';
@@ -72,6 +73,7 @@ export default function App() {
           <Route path="/archive" element={<Archive />} />
           <Route path="/events" element={<Events />} />
           <Route path="/travel" element={<Travel />} />
+          <Route path="/travel/decision/:id" element={<TripDecision />} />
           <Route path="/priorities" element={<WeeklyPriorities />} />
           <Route path="/tickets" element={<Tickets />} />
           <Route path="/tickets/done" element={<DoneTickets />} />
