@@ -154,8 +154,8 @@ function splitName(name, email) {
   return { first_name: words[0] || local[0] || 'Pipedrive', last_name: '' };
 }
 
-// A note written in KIT says who wrote it, since Pipedrive shows everything sent with the API key as its owner's: it ends
-// "(-Jimmy O'Brien, KIT)". A pull takes that off again, and the "From KIT, by …" line notes sent earlier start with.
+// A note written in KIT goes to Pipedrive as written, with nothing saying who wrote it. Notes sent earlier carry a
+// signature: a "From KIT, by …" line at the start, or "(-Jimmy O'Brien, KIT)" at the end. A pull takes either off.
 export const FROM_KIT = /^From KIT, by [^\n]*\n+|\s*\(-[^\n()]*, KIT\)\s*$/g;
 
 // ---- Changes on both sides
