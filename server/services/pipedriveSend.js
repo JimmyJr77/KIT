@@ -329,7 +329,10 @@ export function preview(kinds, scope) {
 
 const escapeHtml = (t) => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const paragraphs = (t) => String(t).split(/\n{2,}/).map((p) => `<p>${escapeHtml(p).replace(/\n/g, '<br>')}</p>`).join('');
-const byLine = (r) => `<p><i>From KIT, by ${escapeHtml(name(r) || 'someone')}</i></p>`;
+// Who wrote it in KIT, closing the note: "…the note's last words (-Jimmy O'Brien, KIT)". A pull takes it off again (FROM_KIT).
+const byLine = (r) => ` <i>(-${escapeHtml(name(r) || 'someone')}, KIT)</i>`;
+/** `html` (one or more paragraphs) signed at the end of its last paragraph. */
+const signed = (html, r) => (html.endsWith('</p>') ? `${html.slice(0, -4)}${byLine(r)}</p>` : `${html}<p>${byLine(r).trim()}</p>`);
 const notFound = (e) => / 404 /.test(e.message) || / 410 /.test(e.message);
 
 /** A date and time in TIME_ZONE as UTC { date, time }, as Pipedrive keeps activity times. */
@@ -950,7 +953,7 @@ async function send({ out, tickets }, phase) {
     const notes = db.prepare(NOTE_SQL).all({ ids: json.str(tickets.map((t) => t.id)) }).filter((m) => chosen.has(m.id));
     for (const m of notes) {
       await attempt(`Note on ${m.title}`, async () => {
-        const fields = { content: `${m.kind === 'comment' ? byLine(m) : ''}${paragraphs(m.body)}`, pinned_to_deal_flag: m.pinned ? 1 : 0 };
+        const fields = { content: m.kind === 'comment' ? signed(paragraphs(m.body), m) : paragraphs(m.body), pinned_to_deal_flag: m.pinned ? 1 : 0 };
         if (m.pipedrive_id) {
           await call(`notes/${m.pipedrive_id}`, {}, { method: 'PUT', body: fields });
           count('notesUpdated');
@@ -1031,7 +1034,7 @@ async function send({ out, tickets }, phase) {
     for (const f of db.prepare(FILE_SQL).all({ ids: json.str(tickets.map((t) => t.id)) }).filter((x) => chosen.has(x.id))) {
       await attempt(`File ${f.original_name}`, async () => {
         if (f.url) {
-          const content = `${byLine(f)}<p>Linked document: <a href="${escapeHtml(f.url)}">${escapeHtml(f.original_name)}</a></p>`;
+          const content = signed(`<p>Linked document: <a href="${escapeHtml(f.url)}">${escapeHtml(f.original_name)}</a></p>`, f);
           const { data } = await call('notes', {}, { method: 'POST', body: { content, deal_id: f.deal_id } });
           db.prepare('UPDATE ticket_files SET pipedrive_note_id = ? WHERE id = ?').run(data.id, f.id);
         } else {
@@ -1326,7 +1329,7 @@ async function send({ out, tickets }, phase) {
     const chosenNotes = new Set([...out.projects.notes.add, ...out.projects.notes.edit].map((m) => m.id));
     for (const m of db.prepare(DNOTE_SQL).all({ pids }).filter((x) => chosenNotes.has(x.id))) {
       await attempt(`Project note on ${m.title}`, async () => {
-        const fields = { content: `${m.pipedrive_id ? '' : byLine(m)}${paragraphs(m.body)}`, pinned_to_project_flag: m.pinned ? 1 : 0 };
+        const fields = { content: m.pipedrive_id ? paragraphs(m.body) : signed(paragraphs(m.body), m), pinned_to_project_flag: m.pinned ? 1 : 0 };
         if (m.pipedrive_id) await call(`notes/${m.pipedrive_id}`, {}, { method: 'PUT', body: fields });
         else {
           const { data } = await call('notes', {}, { method: 'POST', body: { ...fields, project_id: m.project_id } });
