@@ -61,7 +61,8 @@ const pickedIds = (c) => { const ids = json.parse(c.note_ids, null); return Arra
 function list(user) {
   addEvaluating();
   const stage = reportStager();
-  const rows = db.prepare(`SELECT c.status AS c_status, c.expectation AS c_expectation, c.note_id, c.note_ids, c.created_at AS added_at, t.*, o.first_name AS owner_first_name, o.last_name AS owner_last_name
+  const rows = db.prepare(`SELECT c.status AS c_status, c.expectation AS c_expectation, c.note_id, c.note_ids, c.created_at AS added_at, t.*, o.first_name AS owner_first_name, o.last_name AS owner_last_name,
+      EXISTS (SELECT 1 FROM priority_list_tickets pl WHERE pl.ticket_id = t.id) AS on_priority
     FROM c2c_tickets c JOIN tickets t ON t.id = c.ticket_id LEFT JOIN users o ON o.id = t.created_by WHERE c.removed_at IS NULL AND ${LISTABLE}`).all();
   // "My tickets", as on the board: ones this person owns, directs, or has a priority card on.
   const carded = new Set(db.prepare(`SELECT DISTINCT c.ticket_id FROM priority_cards c JOIN card_assignees a ON a.card_id = c.id
@@ -87,7 +88,7 @@ function list(user) {
     return {
       ticket_id: t.id, title: t.opportunity_title, organization: t.organization, value: t.value, currency: t.currency,
       stage: t.pipeline_status, close_date: t.win_date_undetermined ? null : t.projected_win_date, po_date: t.po_date || null,
-      term_months: term.months, term_text: term.text, labels: json.parse(t.labels, []), ...gateFlags(t), added_at: t.added_at,
+      term_months: term.months, term_text: term.text, priority: !!t.on_priority, labels: json.parse(t.labels, []), ...gateFlags(t), added_at: t.added_at,
       outcome, closed: outcome === 'paid' || outcome === 'closed',
       status: SET_STATUSES.includes(t.c_status) ? t.c_status : null,
       expectation: EXPECTATIONS.includes(t.c_expectation) ? t.c_expectation : null,

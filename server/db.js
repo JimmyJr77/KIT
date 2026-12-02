@@ -1880,7 +1880,7 @@ export const PROCESS_TAGS = PROCESS_TAG_NAMES;
 /** The category a tag is shown under: Process, Source (where the lead came from), or Other. */
 export const tagCategory = (kind) => ({ process: 'process', lead: 'source' }[kind] || 'other');
 // Where an admin has put a tag (BD Pipeline › Settings › Tags); null leaves it under the category its kind gives it.
-addColumn('labels', 'category', 'TEXT'); // process | source | measurable (Top Measurables) | other
+addColumn('labels', 'category', 'TEXT'); // process | source | measurable (shown as Top Tags) | other
 // A Pipedrive label renamed or deleted in KIT (admins, same place) is renamed or deleted in Pipedrive with the next send.
 // pipedrive_name is the name Pipedrive has: a different name here is a rename waiting to go. A deleted label waits in
 // label_deletes, which also keeps pulls from bringing it back.
@@ -1905,6 +1905,11 @@ CREATE TABLE IF NOT EXISTS main.label_deletes (
   // Process tags from before staffing events (White Paper, RFP) become ordinary tags: tickets keep them, and they can be deleted.
   db.prepare(`UPDATE main.labels SET kind = NULL, key = NULL WHERE kind = 'process' AND (key IS NULL OR key NOT IN (${PROCESS_TAGS.map(() => '?').join(', ')}))`).run(...PROCESS_TAGS);
   Object.values(LEAD_TAG_KEYS).forEach((name) => keep({ name, color: LEAD_TAG_COLOR, kind: 'lead' }));
+  // Top Tags (the 'measurable' category) holds Google Solution, Vehicle and Teaming: put there once, and an admin's to move after.
+  if (!getSetting('top_tags_placed')) {
+    db.prepare("UPDATE main.labels SET category = 'measurable' WHERE key = 'GOOGLE DEAL' OR lower(name) IN ('google deal', 'google solution', 'vehicle', 'teaming')").run();
+    setSetting('top_tags_placed', '1');
+  }
   // The tag GOOGLE DEAL took over from, KIT's own Google Solution, goes: off every ticket and out of the tag list, once.
   // If Pipedrive had been sent it as a label, that label is deleted there with the next send, like any tag deleted in KIT.
   if (!getSetting('google_solution_tag_removed')) {

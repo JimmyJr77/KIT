@@ -24,7 +24,8 @@ function list(user, { done = false } = {}) {
   staffFromTags(); // a ticket carrying a process tag is staffed for it
   const rows = db.prepare(`SELECT p.*, t.opportunity_title, t.organization, t.pipeline_status, t.pipeline_id, t.labels, t.created_by AS owner_id,
       t.bd_director_id, t.territory_id, t.value, t.deal_status, o.first_name AS o_first, o.last_name AS o_last, d.first_name AS d_first, d.last_name AS d_last,
-      tr.name AS territory_name, mr.position AS my_rank, (${minePredicate}) AS mine
+      tr.name AS territory_name, mr.position AS my_rank, (${minePredicate}) AS mine,
+      EXISTS (SELECT 1 FROM priority_list_tickets pl WHERE pl.ticket_id = t.id) AS on_priority
     FROM ticket_process_steps p JOIN tickets t ON t.id = p.ticket_id
     LEFT JOIN users o ON o.id = t.created_by LEFT JOIN users d ON d.id = t.bd_director_id LEFT JOIN territories tr ON tr.id = t.territory_id
     LEFT JOIN sac_ranks mr ON mr.step_id = p.id AND mr.user_id = @me
@@ -40,6 +41,7 @@ function list(user, { done = false } = {}) {
     return {
       id: p.id, ticket_id: p.ticket_id, title: p.opportunity_title, organization: p.organization, stage: p.pipeline_status, value: p.value,
       labels: json.parse(p.labels, []), ...gateFlags({ id: p.ticket_id, deal_status: p.deal_status, pipeline_id: p.pipeline_id, pipeline_status: p.pipeline_status }),
+      priority: !!p.on_priority, // on someone's priority tickets: the Priority auto-tag, for the tag filter
       ...gateOut(p, rule), step_type: p.step_type, due_date: p.step_date, requested_date: p.requested_date || p.step_date || null, criticality: p.criticality || 'queued',
       request: p.notes || '', sa_notes: p.sa_notes || '', sa_response: p.sa_response || '', sa_response_by: users.get(p.sa_response_by) || null, fields: json.parse(p.fields, {}), decision: p.decision || '', pricing: p.pricing || '',
       files: files.filter((f) => f.process_step_id === p.id).map((f) => ({ id: f.id, field: f.process_field, name: f.original_name, size: f.size, url: f.url ?? null, mine: f.uploaded_by === user.id })),

@@ -42,7 +42,7 @@ export function useTagName() {
 }
 
 /** The categories tags are shown under, in order. Tags KIT doesn't know a category for are Other. */
-export const TAG_CATEGORIES = [['process', 'Process'], ['source', 'Source'], ['measurable', 'Top Measurables'], ['other', 'Other']];
+export const TAG_CATEGORIES = [['process', 'Process'], ['source', 'Source'], ['measurable', 'Top Tags'], ['other', 'Other']];
 const categoryName = (key) => TAG_CATEGORIES.find(([k]) => k === key)?.[1] || 'Other';
 /** `labels` in category order, as [{ key, name, labels }], leaving out empty categories. */
 export const byCategory = (labels) => TAG_CATEGORIES.map(([key, name]) => ({ key, name, labels: labels.filter((l) => (l.category || 'other') === key) })).filter((g) => g.labels.length);
@@ -137,16 +137,25 @@ export function PriorityTag() {
 /**
  * Auto-tags: the tags KIT works out and puts on a ticket itself. Nobody adds or removes them, and they are KIT's alone:
  * never tags in the tag list, and never sent to Pipedrive. Each can be kept off cards like any tag, under a key no tag
- * name can take. [key, chip, what puts it on].
+ * name can take, and found by the tag filter under that key. [key, chip, name].
  */
 export const AUTO_TAG_KEYS = { unq: '::unqualified', qualified: '::qualified', requested: '::marketing requested', supported: '::marketing supported' };
 export const AUTO_TAGS = [
-  [PRIORITY_TAG_KEY, <PriorityTag key="p" />, 'On someone’s priority tickets'],
-  [AUTO_TAG_KEYS.unq, <UnqTag key="u" />, 'In a qualified stage with no passed Initial Gate Review'],
-  [AUTO_TAG_KEYS.qualified, <QualifiedTag key="q" />, 'Passed its Initial Gate Review, still in Prospecting'],
-  [AUTO_TAG_KEYS.requested, <MarketingTag key="mr" state="requested" />, 'A marketing request is for the ticket'],
-  [AUTO_TAG_KEYS.supported, <MarketingTag key="ms" state="supported" />, 'Marketing finished the work it took on'],
+  [PRIORITY_TAG_KEY, <PriorityTag key="p" />, 'Priority'],
+  [AUTO_TAG_KEYS.unq, <UnqTag key="u" />, 'Unqualified'],
+  [AUTO_TAG_KEYS.qualified, <QualifiedTag key="q" />, 'Qualified'],
+  [AUTO_TAG_KEYS.requested, <MarketingTag key="mr" state="requested" />, 'Marketing requested'],
+  [AUTO_TAG_KEYS.supported, <MarketingTag key="ms" state="supported" />, 'Marketing supported'],
 ];
+const AUTO_COLOR = { [PRIORITY_TAG_KEY]: 'yellow', [AUTO_TAG_KEYS.unq]: 'red', [AUTO_TAG_KEYS.qualified]: 'green', [AUTO_TAG_KEYS.requested]: 'pink', [AUTO_TAG_KEYS.supported]: 'blue' };
+/** Whether a ticket (or a list's row for one) carries the auto-tag of this key right now. */
+const hasAutoTag = (t, key) => (key === PRIORITY_TAG_KEY ? !!(t.priority_of || t.priority)
+  : key === AUTO_TAG_KEYS.unq ? !!t.unq : key === AUTO_TAG_KEYS.qualified ? !!t.qualified : !!AUTO_TAG_KEYS[t.marketing] && AUTO_TAG_KEYS[t.marketing] === key);
+/** A tag picked in a tag filter, as a chip: a tag by its name, or an auto-tag by its key. */
+export function FilterTagChip({ tag, onRemove }) {
+  const auto = AUTO_TAGS.find(([key]) => key === tag);
+  return auto ? <LabelChip name={auto[2]} color={AUTO_COLOR[tag]} onRemove={onRemove} /> : <LabelChip name={tag} onRemove={onRemove} />;
+}
 
 /**
  * The tags KIT works out for a ticket (`unq`, `qualified` and `marketing` on it), in order. Never editable. `off` (the
@@ -293,24 +302,27 @@ export function TicketLabels({ ticket, onChanged, readOnly = false }) {
   );
 }
 
-/** Whether a ticket carries any of the `selected` tags (all tickets when none are chosen). */
+/** Whether a ticket carries any of the `selected` tags, auto-tags (by key) among them (all tickets when none are chosen). */
 export const byTags = (selected) => (t) => !selected.length
-  || (t.labels || []).some((l) => selected.some((s) => s.toLowerCase() === String(l).toLowerCase()));
+  || (t.labels || []).some((l) => selected.some((s) => s.toLowerCase() === String(l).toLowerCase()))
+  || selected.some((s) => s.startsWith('::') && hasAutoTag(t, s));
 
 /** A page's tag filter, kept for that page (see lib/stored.js); a tag that's been renamed or deleted drops out of it. */
 export function useStoredTags(page) {
   const labels = useLabels();
   const [tags, setTags] = useStored(`${page}.tags`, [], { valid: (v) => Array.isArray(v) && v.every((x) => typeof x === 'string') });
-  usePrune(tags, setTags, labels.length ? labels.map((l) => l.name) : null);
+  usePrune(tags, setTags, labels.length ? [...labels.map((l) => l.name), ...AUTO_TAGS.map(([key]) => key)] : null);
   return [tags, setTags];
 }
 
-/** Pick any number of tags to narrow a list of tickets to those carrying at least one of them. */
+/** Pick any number of tags, auto-tags included, to narrow a list of tickets to those carrying at least one of them. */
 export function TagFilter({ value, onChange, className = '', hideChips = false }) {
   const labels = useLabels();
   return (
     <div className={className}>
-      <MultiSelect compact hideChips={hideChips} options={labels.map((l) => ({ value: l.name, label: l.name, group: categoryName(l.category), sub: l.pipedrive_id ? 'Pipedrive' : undefined }))}
+      <MultiSelect compact hideChips={hideChips}
+        options={[...labels.map((l) => ({ value: l.name, label: l.name, group: categoryName(l.category), sub: l.pipedrive_id ? 'Pipedrive' : undefined })),
+          ...AUTO_TAGS.map(([key, , name]) => ({ value: key, label: name, group: 'Auto-tags' }))]}
         value={value} onChange={onChange} placeholder={labels.length ? 'Filter by tag…' : 'No tags yet'} />
     </div>
   );
@@ -342,16 +354,14 @@ export function CardTagSettings() {
             ref={(el) => { if (el) el.indeterminate = autoOn > 0 && autoOn < AUTO_TAGS.length; }}
             onChange={(e) => set(AUTO_TAGS.map(([key]) => key), e.target.checked)} aria-label="Show every auto-tag on cards" />
           <span className="text-sm font-semibold text-slate-800">Auto-tags</span>
-          <span className="text-xs text-slate-400">KIT adds these itself; they aren’t sent to Pipedrive</span>
           <span className="ml-auto text-xs text-slate-500">{autoOn} of {AUTO_TAGS.length} shown</span>
         </label>
         <ul className="divide-y divide-slate-100">
-          {AUTO_TAGS.map(([key, chip, about]) => (
+          {AUTO_TAGS.map(([key, chip, name]) => (
             <li key={key}>
               <label className="flex cursor-pointer items-center gap-2 px-3 py-1.5 hover:bg-slate-50">
-                <input type="checkbox" className="h-4 w-4 accent-brand-600" checked={!off.includes(key)} onChange={(e) => set([key], e.target.checked)} />
+                <input type="checkbox" className="h-4 w-4 accent-brand-600" checked={!off.includes(key)} onChange={(e) => set([key], e.target.checked)} aria-label={`Show ${name} on cards`} />
                 {chip}
-                <span className="ml-auto text-xs text-slate-400">{about}</span>
               </label>
             </li>
           ))}

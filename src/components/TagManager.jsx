@@ -129,17 +129,14 @@ export default function TagManager({ onChanged }) {
           )}
         </DragOverlay>
       </DndContext>
-      {/* Auto-tags: KIT's own, listed so the whole set is in one place. There's nothing to rename, move, delete or send. */}
+      {/* Auto-tags: KIT's own (never Pipedrive labels), listed so the whole set is in one place. Nothing to rename, move, delete or send. */}
       <section className="rounded-lg border border-slate-200">
         <div className="flex items-center gap-2 border-b border-slate-200 bg-slate-50 px-3 py-2">
           <span className="text-sm font-semibold text-slate-800">Auto-tags</span>
           <span className="ml-auto text-xs text-slate-500">{AUTO_TAGS.length} tags</span>
         </div>
-        <p className="border-b border-slate-100 px-3 py-2 text-xs text-slate-500">
-          KIT puts these on a ticket and takes them off by itself. They aren’t Pipedrive labels and are never sent there. Each person can keep them off their own cards under On your cards.
-        </p>
         <ul className="divide-y divide-slate-100">
-          {AUTO_TAGS.map(([key, chip, about]) => <li key={key} className="flex items-center gap-2 px-3 py-1.5">{chip}<span className="ml-auto text-xs text-slate-400">{about}</span></li>)}
+          {AUTO_TAGS.map(([key, chip]) => <li key={key} className="flex items-center gap-2 px-3 py-1.5">{chip}</li>)}
         </ul>
       </section>
     </div>

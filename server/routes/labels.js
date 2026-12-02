@@ -1,6 +1,6 @@
 // Tags: Pipedrive's deal labels, plus any made in KIT, each with a color. Anyone can tag a ticket or make a tag;
 // admins manage the list (BD Pipeline › Settings › Tags): rename, recolor and delete tags, and move any tag from one
-// category (Process, Source, Top Measurables or Other) to another. A Pipedrive label renamed or deleted here is renamed or deleted in
+// category (Process, Source, Top Tags or Other) to another. A Pipedrive label renamed or deleted here is renamed or deleted in
 // Pipedrive with the next send (pipedriveSend.js), and until then pulls leave KIT's change alone (pipedrive.js); its
 // color is Pipedrive's, which its API doesn't let KIT set. KIT's own process and lead source tags and Google Solution
 // (labels.kind) are permanent: KIT puts them on tickets itself, so they can't be recolored or deleted. They can be
@@ -46,7 +46,7 @@ r.put('/:id', requireAdmin, (req, res) => {
   const l = db.prepare('SELECT * FROM labels WHERE id = ?').get(req.params.id);
   if (!l) return res.status(404).json({ error: 'Tag not found' });
   const b = req.body || {};
-  if ('category' in b && !CATEGORIES.includes(b.category)) return res.status(400).json({ error: 'Pick Process, Source, Top Measurables or Other' });
+  if ('category' in b && !CATEGORIES.includes(b.category)) return res.status(400).json({ error: 'Pick Process, Source, Top Tags or Other' });
   const name = 'name' in b ? String(b.name || '').trim().slice(0, 40) : l.name;
   const color = LABEL_COLORS.includes(b.color) ? b.color : l.color;
   if (color !== l.color && l.kind) return res.status(400).json({ error: 'This is one of KIT’s permanent tags; its color can’t be changed' });

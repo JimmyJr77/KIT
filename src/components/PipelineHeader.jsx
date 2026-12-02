@@ -6,7 +6,7 @@ import { usd } from '../lib/travelCalc.js';
 import { useApi } from '../lib/data.js';
 import { fullName } from '../lib/format.js';
 import MultiSelect from './MultiSelect.jsx';
-import { TagFilter, LabelChip, useStoredTags } from './Labels.jsx';
+import { TagFilter, FilterTagChip, useStoredTags } from './Labels.jsx';
 import { useStored, usePrune } from '../lib/stored.js';
 import { useClickAway } from './UserCombobox.jsx';
 
@@ -116,7 +116,7 @@ export default function PipelineHeader({ title, subtitle, scope, onScope, onSett
                   <button type="button" onClick={() => filter.onChange(filter.value.filter((v) => v !== o.value))} aria-label={`Stop filtering by ${o.label}`} className="hover:text-brand-900"><X size={12} /></button>
                 </span>
               ))}
-              {tags?.map((t) => <LabelChip key={t} name={t} onRemove={() => onTags(tags.filter((x) => x !== t))} />)}
+              {tags?.map((t) => <FilterTagChip key={t} tag={t} onRemove={() => onTags(tags.filter((x) => x !== t))} />)}
               <button type="button" className="text-xs text-slate-500 hover:text-slate-800 hover:underline" onClick={() => { filter?.onChange([]); onTags?.([]); }}>Clear</button>
             </div>
           )}
