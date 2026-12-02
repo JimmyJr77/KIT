@@ -289,12 +289,15 @@ export const GATE_STATUS = {
 /**
  * An Initial Gate Review's decision, made for it each time it's saved: { status (a GATE_STATUS key), label, result
  * ('approved' | 'denied'), auto (the status the answers come to), overridden }. A hand-set gate_override wins. Null for
- * other events. `draft` is a review not yet submitted. `rule` is what makes a qualified lead (the saved setting).
+ * other events. `draft` is a review not yet submitted (it can still come out approved: submitting is only how the SAC is asked). `rule` is what makes a qualified lead (the saved setting).
  */
 export function gateDecision(p = {}, rule = DEFAULT_GATE_RULE) {
   if (!milestoneOf(p.step_type).qualifies) return null;
   const overridden = GATE_OVERRIDES.includes(p.gate_override);
-  const auto = p.draft ? 'draft' : !criteriaMet(p.qualification, rule) ? 'failure' : !rule.sa || p.sa_response === 'approve' ? 'approved' : p.sa_response === 'deny' ? 'denied' : 'review';
+  // A review whose criteria are met and whose Technical Fit is approved is approved wherever it stands: filled in and
+  // approved inside the ticket, it never has to be submitted to the SAC list.
+  const approved = criteriaMet(p.qualification, rule) && (!rule.sa || p.sa_response === 'approve');
+  const auto = approved ? 'approved' : p.draft ? 'draft' : !criteriaMet(p.qualification, rule) ? 'failure' : p.sa_response === 'deny' ? 'denied' : 'review';
   const status = overridden ? p.gate_override : auto;
   return { status, label: GATE_STATUS[status], result: status === 'approved' ? 'approved' : 'denied', auto, overridden };
 }

@@ -460,6 +460,83 @@ export function SubtaskList({ activity, ticketId, onChanged, compact }) {
   );
 }
 
+/**
+ * A new activity added right on the ticket (the Activities tab of its comment box): what it is, when, whose, and its
+ * subtasks. Everything else about it (people, place, notes) is filled in by opening it from the ticket's history.
+ */
+export function QuickActivity({ ticket, onSaved }) {
+  const [form, setForm] = useState(() => blank(ticket));
+  const [subtasks, setSubtasks] = useState([]);
+  const [draftKey, setDraftKey] = useState(0);
+  const [types, setTypes] = useState(Object.keys(TYPE_ICONS));
+  const [users, setUsers] = useState([]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [saved, setSaved] = useState('');
+  useEffect(() => {
+    api.get(`/activities?ticket=${ticket.id}`).then((d) => setTypes(d.types)).catch(() => {});
+    api.get('/users').then((d) => setUsers(d.users.filter((u) => u.active !== 0))).catch(() => {});
+  }, [ticket.id]);
+  const set = (k) => (e) => { setSaved(''); setForm((f) => ({ ...f, [k]: e.target.value })); };
+  const save = async () => {
+    if (busy) return;
+    if (!form.subject.trim()) return setError('Give the activity a title');
+    setBusy(true);
+    setError('');
+    try {
+      await api.post('/activities', { ...form, subtasks });
+      setSaved(`Added “${form.subject.trim()}”`);
+      setForm(blank(ticket));
+      setSubtasks([]);
+      setDraftKey((k) => k + 1);
+      onSaved();
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="space-y-2.5">
+      <input className="input text-sm font-medium" placeholder="Title, e.g. Lunch with the program office" value={form.subject} onChange={set('subject')} aria-label="Activity title"
+        onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); save(); } }} />
+      <div role="radiogroup" aria-label="Activity type" className="flex flex-wrap gap-1">
+        {types.map((t) => {
+          const Icon = TYPE_ICONS[t] || SquareCheck;
+          const on = form.activity_type === t;
+          return (
+            <button key={t} type="button" role="radio" aria-checked={on} onClick={() => setForm((f) => ({ ...f, activity_type: t }))}
+              className={`flex items-center gap-1 rounded-md px-2 py-1 text-xs ring-1 transition ${on ? 'bg-brand-600 text-white ring-brand-600' : 'bg-white text-slate-600 ring-slate-300 hover:text-slate-900'}`}>
+              <Icon size={12} /> {t}
+            </button>
+          );
+        })}
+      </div>
+      <div className="grid gap-2 sm:grid-cols-3">
+        <label><span className="label">Date</span><input type="date" className="input" value={form.due_date} onChange={set('due_date')} /></label>
+        <label><span className="label">Time</span><input type="time" className="input" value={form.due_time} onChange={set('due_time')} /></label>
+        <label>
+          <span className="label">Assigned to</span>
+          <select className="input" value={form.assignee_id} onChange={set('assignee_id')}>
+            <option value="">Nobody</option>
+            {users.map((u) => <option key={u.id} value={u.id}>{fullName(u)}</option>)}
+          </select>
+        </label>
+      </div>
+      <div>
+        <span className="label flex items-center gap-1.5"><ListChecks size={12} /> Subtasks</span>
+        <DraftSubtasks key={draftKey} value={subtasks} onChange={setSubtasks} />
+      </div>
+      <div className="flex items-center justify-between gap-2">
+        <span className={`text-[11px] ${error ? 'text-red-600' : 'text-slate-400'}`}>{error || saved || 'Open it from the history below to add people, a place or notes'}</span>
+        <button type="button" className="btn-primary px-3 py-1.5 text-xs" onClick={save} disabled={!form.subject.trim() || busy}>
+          {busy ? <><Loader2 size={12} className="animate-spin" /> Saving…</> : 'Add activity'}
+        </button>
+      </div>
+    </div>
+  );
+}
+
 /** Subtasks for an activity that isn't saved yet: they're made along with it. */
 function DraftSubtasks({ value, onChange }) {
   const [text, setText] = useState('');

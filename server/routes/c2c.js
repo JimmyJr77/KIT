@@ -7,8 +7,7 @@
 import { Router } from 'express';
 import { db, json } from '../db.js';
 import { reportStager } from '../pipelines.js';
-import { termFromFields, isTermField, TERM_FIELD_NAME } from '../compensation.js';
-import { fieldByName } from '../services/pipedriveFields.js';
+import { termFromFields, withTerm } from '../compensation.js';
 import { recordTicketUpdate } from '../worklog.js';
 import { canEditTicket } from '../../src/lib/ticketAccess.js';
 import { ticketEditDenied } from './tickets.js';
@@ -182,16 +181,8 @@ const entry = (id) => db.prepare('SELECT c.*, t.created_by, t.ticket_type, t.pip
  */
 function setDuration(user, ticketId, text) {
   const t = db.prepare('SELECT * FROM tickets WHERE id = ?').get(ticketId);
-  const value = String(text ?? '').trim().slice(0, 200);
-  const fields = json.parse(t.custom_fields, []);
-  const at = fields.findIndex((f) => isTermField(f.name));
-  if ((at >= 0 ? fields[at].value || '' : '') === value) return;
-  if (at >= 0 && value) fields[at] = { ...fields[at], value };
-  else if (at >= 0) fields.splice(at, 1);
-  else {
-    const known = fieldByName('deal', TERM_FIELD_NAME); // Pipedrive's own field keeps its key, so the change is synced
-    fields.push({ ...(known ? { key: known.key } : {}), name: TERM_FIELD_NAME, value });
-  }
+  const fields = withTerm(json.parse(t.custom_fields, []), text);
+  if (!fields) return;
   db.prepare("UPDATE tickets SET custom_fields = ?, updated_at = datetime('now') WHERE id = ?").run(json.str(fields), t.id);
   recordTicketUpdate(user, t, 'Details');
 }

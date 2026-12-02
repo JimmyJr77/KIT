@@ -11,6 +11,7 @@ import { byTags, LabelList } from '../components/Labels.jsx';
 import TicketTimeline from './TicketTimeline.jsx';
 import PipelineHeader, { AddExistingButton, useOwnerTerritoryFilter, useStoredTags, useStoredScope } from '../components/PipelineHeader.jsx';
 import { useStored } from '../lib/stored.js';
+import { durationText } from '../lib/dealFields.js';
 
 const money = (n) => (n == null ? '—' : usd(n).replace('.00', ''));
 // The standings someone sets while the deal is open. A deal that's paid or closed reads Closed instead.
@@ -37,7 +38,7 @@ const OUTCOMES = {
 };
 const UNSET = 'bg-white text-slate-500 ring-slate-300';
 /** "18 mo", "5 yr", or the deal's own wording when it can't be read as months. */
-const duration = (r) => (r.term_months ? (r.term_months % 12 === 0 ? `${r.term_months / 12} yr` : `${r.term_months} mo`) : r.term_text || '—');
+const duration = (r) => durationText({ months: r.term_months, text: r.term_text }) || '—';
 /** A row's open strategies as status notes for the download: each obstacle with the strategies for getting past it. */
 const strategyNotes = (r) => (r.strategies || []).map((o) => ({
   body: [o.obstacle && `Obstacle: ${o.obstacle}`, ...o.strategies.map((s) => `Strategy: ${s}`)].filter(Boolean).join('\n'), by: 'Open strategy',

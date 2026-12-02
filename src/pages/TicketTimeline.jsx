@@ -14,7 +14,8 @@ import { PlanRail, PlanDrawer, TicketAccess, ViewOnlyNote } from './TicketPlanni
 import { canEditTicket } from '../lib/ticketAccess.js';
 import TicketDetailsBox from './TicketDetailsBox.jsx';
 import ProcessTimeline from '../components/ProcessTimeline.jsx';
-import { nextGate } from '../lib/process.js';
+import { nextGate, milestoneOf } from '../lib/process.js';
+import { QuickActivity } from './TicketActivities.jsx';
 import LinkText from '../components/LinkText.jsx';
 
 const FILTERS = [
@@ -24,6 +25,8 @@ const FILTERS = [
   ['file', 'Documents', (e) => e.type === 'file'],
   ['email', 'Emails', (e) => e.type === 'email'],
 ];
+// A review gate, or a staffing event still open, in a pipeline ticket's process box.
+const PROCESS_BUTTON = 'inline-flex items-center gap-1.5 rounded-md bg-amber-100 px-2.5 py-1 text-xs font-semibold text-amber-900 ring-1 ring-amber-400 transition hover:bg-amber-200 disabled:opacity-60';
 const SAVE_KEY = /Mac|iP(hone|ad)/.test(navigator.platform) ? '⌘↵' : 'Ctrl+↵';
 const bytes = (n) => (n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(0)} KB` : `${(n / 1048576).toFixed(1)} MB`);
 const eventKey = (e) => `${e.type}-${e.activity?.id ?? e.comment?.id ?? e.file?.id ?? e.email?.id ?? 0}`;
@@ -61,6 +64,9 @@ export default function TicketTimeline({ ticketId, focus, activityId, initialToo
   // The ticket's next review gate: opens its staffing event (the open one, else the latest, else a new one with no due
   // date) expanded in the Staffing events pane, with the ticket's own pane tucked away.
   const [gateBusy, setGateBusy] = useState(false);
+  /** Open one staffing event expanded in the Staffing events pane, with the ticket's own pane tucked away. */
+  const showEvent = (id) => { toolDirty.current = false; setOpenActivity(null); setStaffing(false); setOpenStep(id); setTool('process'); setMainHidden(true); };
+  const openEvent = (id) => { if (leaveTool()) showEvent(id); };
   const openGate = async (type, canStaff) => {
     if (gateBusy || !leaveTool()) return;
     setGateBusy(true);
@@ -73,7 +79,7 @@ export default function TicketTimeline({ ticketId, focus, activityId, initialToo
         id = (await api.post(`/tickets/${ticketId}/process`, { step_type: type })).id;
         refresh();
       }
-      toolDirty.current = false; setOpenActivity(null); setStaffing(false); setOpenStep(id); setTool('process'); setMainHidden(true);
+      showEvent(id);
     } catch (e) {
       setError(e.message);
     } finally {
@@ -87,6 +93,9 @@ export default function TicketTimeline({ ticketId, focus, activityId, initialToo
   const load = () => api.get(`/tickets/${ticketId}/timeline`).then(setData).catch((e) => setError(e.message));
   useEffect(() => { load(); }, [ticketId]); // eslint-disable-line react-hooks/exhaustive-deps
   const refresh = () => { load(); onChanged?.(); setProcessKey((k) => k + 1); };
+  // The ticket's staffing events, for the open ones' buttons in the process box: read again whenever the ticket changes.
+  const [steps, setSteps] = useState([]);
+  useEffect(() => { api.get(`/tickets/${ticketId}/process`).then((d) => setSteps(d.steps)).catch(() => setSteps([])); }, [ticketId, processKey]);
 
   // Bring the linked comment or note into view once, with a brief highlight.
   const focused = useRef(false);
@@ -109,7 +118,10 @@ export default function TicketTimeline({ ticketId, focus, activityId, initialToo
     <button type="button" className="btn px-2.5 py-1 text-xs" onClick={() => showTool('marketing')}
       title={isBid ? 'Request marketing support or associate an event with this ticket' : 'Marketing requests for this ticket'}><Megaphone size={13} /> Marketing</button>
   );
+  // The next review gate always has its button (the Final Gate Review on every Qualified and Capture ticket, started or not);
+  // every other staffing event still open has one beside it.
   const gate = t?.ticket_type === 'bid' && t.deal_status === 'open' ? nextGate(t.report_stage || t.pipeline_status) : null;
+  const openSteps = steps.filter((s) => !s.done && s.step_type !== gate?.type);
 
   return (
     <TicketAccess.Provider value={access}>
@@ -172,21 +184,29 @@ export default function TicketTimeline({ ticketId, focus, activityId, initialToo
           {isBid && <OutcomeBar ticket={t} canEdit={canEdit} onChanged={refresh} marketing={marketingButton} />}
           {t.ticket_type === 'work' && <div className="flex justify-end">{marketingButton}</div>}
           {t.ticket_type === 'bid' && (
-            <div className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-700">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-700">
               <span className="flex items-center gap-1.5"><Workflow size={14} className="text-brand-600" /> Process steps &amp; Staffing Events</span>
-              <span className="flex shrink-0 items-center gap-1.5">
+              <span className="ml-auto flex flex-wrap items-center justify-end gap-1.5">
                 {canEdit && t.deal_status === 'open' && (
                   <button type="button" className="btn px-2.5 py-1 text-xs" onClick={staffTicket} title="Staff this ticket for an RFI response, white paper, gate review, SOO, SOW, ROM or proposal: it joins the SAC list">
                     <UserPlus size={13} /> Staff Ticket
                   </button>
                 )}
                 {gate && (
-                  <button type="button" disabled={gateBusy} onClick={() => openGate(gate.type, canEdit)}
-                    className="inline-flex items-center gap-1.5 rounded-md bg-amber-100 px-2.5 py-1 text-xs font-semibold text-amber-900 ring-1 ring-amber-400 transition hover:bg-amber-200 disabled:opacity-60"
+                  <button type="button" disabled={gateBusy} onClick={() => openGate(gate.type, canEdit)} className={PROCESS_BUTTON}
                     title={`The next review gate for a ticket in ${t.report_stage || t.pipeline_status}: opens the ${gate.type}, starting one if there isn’t one yet (no due date needed)`}>
                     <Flag size={13} /> {tagName(gate.tag)}
                   </button>
                 )}
+                {openSteps.map((s) => {
+                  const m = milestoneOf(s.step_type);
+                  return (
+                    <button key={s.id} type="button" onClick={() => openEvent(s.id)} className={PROCESS_BUTTON}
+                      title={`Open staffing event: ${s.step_type}${s.step_date ? `, due ${shortDate(s.step_date)}` : ''}. Opens it in the Staffing events pane.`}>
+                      <Flag size={13} /> {m.tag ? tagName(m.tag) : s.step_type}
+                    </button>
+                  );
+                })}
                 <button type="button" className="btn-primary px-2.5 py-1 text-xs" onClick={() => setProcessOpen(true)}>Process view</button>
               </span>
             </div>
@@ -196,7 +216,7 @@ export default function TicketTimeline({ ticketId, focus, activityId, initialToo
           <fieldset disabled={!canEdit} className="min-w-0 space-y-5">
             {t.ticket_type !== 'account' && <ArchiveBar ticket={t} onChanged={refresh} />}
           </fieldset>
-          <Composer ticketId={t.id} onPosted={refresh} canUpload={canEdit} />
+          <Composer ticket={t} onPosted={refresh} canUpload={canEdit} />
           <Feed data={data} onChanged={refresh} onOpenActivity={showActivity} notePick={notePick} />
         </div>
       )}
@@ -256,7 +276,7 @@ export function AccountTimeline({ ticketId, reloadKey = 0, onOpenActivity }) {
       {!data && !error && <p className="text-sm text-slate-400">Loading…</p>}
       {data && (
         <>
-          <Composer ticketId={ticketId} onPosted={load} />
+          <Composer ticket={data.ticket} onPosted={load} />
           <Feed data={data} onChanged={load} onOpenActivity={onOpenActivity} />
         </>
       )}
@@ -537,8 +557,13 @@ function Reply({ reply: r, onComment, onChanged }) {
   );
 }
 
-/** "New comment or note" at the top of the timeline, plus document upload. */
-function Composer({ ticketId, onPosted, canUpload = true }) {
+/**
+ * The box at the top of the timeline, in two tabs: "New comment or note" (plus document upload), and "Activities", where an
+ * activity and its subtasks are added right there.
+ */
+function Composer({ ticket, onPosted, canUpload = true }) {
+  const ticketId = ticket.id;
+  const [tab, setTab] = useState('post'); // post | activity
   const [mode, setMode] = useState('post'); // post | file
   const [text, setText] = useState('');
   const [file, setFile] = useState(null);
@@ -574,14 +599,21 @@ function Composer({ ticketId, onPosted, canUpload = true }) {
   return (
     <section className="space-y-2 rounded-lg bg-slate-50 p-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="text-xs font-semibold tracking-wide text-slate-600 uppercase">{mode === 'file' ? 'Upload document' : canUpload ? 'New comment or note' : 'New comment'}</span>
-        {canUpload && (
+        <div role="tablist" aria-label="Add to this ticket" className="flex items-center gap-4">
+          {[['post', mode === 'file' ? 'Upload document' : canUpload ? 'New comment or note' : 'New comment'], ['activity', 'Activities']].map(([key, label]) => (
+            <button key={key} type="button" role="tab" aria-selected={tab === key} onClick={() => setTab(key)}
+              className={`-mb-px border-b-2 pb-1 text-xs font-semibold tracking-wide uppercase transition ${tab === key ? 'border-brand-600 text-brand-700' : 'border-transparent text-slate-400 hover:text-slate-700'}`}>{label}</button>
+          ))}
+        </div>
+        {canUpload && tab === 'post' && (
           <button type="button" onClick={() => setMode(mode === 'file' ? 'post' : 'file')} className="flex items-center gap-1 text-xs text-slate-600 hover:text-brand-700">
             {mode === 'file' ? '← Write a comment or note instead' : <><Upload size={13} /> Upload document</>}
           </button>
         )}
       </div>
 
+      {tab === 'activity' ? <QuickActivity ticket={ticket} onSaved={onPosted} /> : (
+      <>
       {mode === 'file' ? (
         <label className={`flex cursor-pointer flex-col items-center justify-center gap-1 rounded-lg border-2 border-dashed px-3 py-5 text-sm transition ${file ? 'border-emerald-300 bg-emerald-50/50 text-emerald-800' : 'border-slate-300 bg-white text-slate-500 hover:border-brand-500'}`}>
           <Upload size={18} />
@@ -603,6 +635,8 @@ function Composer({ ticketId, onPosted, canUpload = true }) {
           {busy ? <><Loader2 size={12} className="animate-spin" /> {mode === 'file' ? 'Uploading…' : 'Posting…'}</> : mode === 'file' ? 'Upload' : 'Post'}
         </button>
       </div>
+      </>
+      )}
     </section>
   );
 }

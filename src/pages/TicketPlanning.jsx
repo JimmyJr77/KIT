@@ -13,7 +13,7 @@ import { PROCESS_TYPES, REVIEW_AREAS, DECISIONS, CRITICALITY, DEFAULT_CRITICALIT
 import { SaChecks, SaFiles, SaAttach, SaApprovedNote, NEEDS_ARCHITECT } from '../components/SaResponse.jsx';
 import { ActivitiesDrawer } from './TicketActivities.jsx';
 import { MarketingDrawer } from './TicketMarketing.jsx';
-import { kitFieldLabel } from '../lib/dealFields.js';
+import { inDetailsBox, kitFieldLabel } from '../lib/dealFields.js';
 import { CRITERIA, SCORE_LABELS, DEFAULT_PWIN_WEIGHTS, DEFAULT_PWIN_GATES, pwin, weightShares } from '../lib/assessment.js';
 import LinkText from '../components/LinkText.jsx';
 
@@ -459,8 +459,8 @@ const GATE_ABOUT = {
   draft: 'Being filled in. Submit it at the foot of the form to send it to the SAC list.',
   failure: 'Submitted with a criterion not met.',
   review: 'Submitted and the criteria are met: waiting on the solution architect’s approval.',
-  denied: 'Not qualified: the Technical Fit was denied.',
-  approved: 'Qualified: this ticket can move into Qualified and beyond.',
+  denied: 'Not qualified: the Technical Fit was denied. It stays on the SAC list until it’s marked done.',
+  approved: 'Qualified: this ticket can move into Qualified and beyond. Select Done to close it out.',
 };
 /** Where an Initial Gate Review stands, worked out each time it's saved (or set by hand): Not submitted, Gate Failure, With SA, Denied or Approved. */
 export function GateTag({ gate, className = '' }) {
@@ -681,6 +681,7 @@ function ProcessStepEditor({ step: s, user, userOptions, users, gateRule, canApp
       </WorkBlock>
 
       {/* The Solution Architect Response: the architect's notes, links and documents, then (on a review that needs approval) where they landed. Anyone can write it. */}
+      {/* Approve / Deny / Need more info saves the form as it's ticked, as the SAC row does, so the two never disagree. */}
       <section className="rounded-lg border border-brand-100 bg-brand-50/40 p-2.5">
         <div className="mb-1.5 text-xs font-semibold text-slate-700">{def.saLabel || 'Solution Architect Response'}</div>
         <label className="mb-0.5 block text-[11px] font-medium text-slate-600" htmlFor={`ps-sa-${s.id}`}>SA Notes</label>
@@ -690,7 +691,7 @@ function ProcessStepEditor({ step: s, user, userOptions, users, gateRule, canApp
         <SaAttach className="mt-1.5" onLink={sa.onLink} onUpload={sa.onUpload} />
         {needsApproval(s.step_type) && (
           <>
-            <SaChecks className="mt-2.5 flex flex-wrap gap-x-4 gap-y-1 border-t border-brand-100 pt-2" value={form.sa_response} onChange={(v) => set('sa_response', v)} about={s.step_type}
+            <SaChecks className="mt-2.5 flex flex-wrap gap-x-4 gap-y-1 border-t border-brand-100 pt-2" value={form.sa_response} onChange={(v) => save({ sa_response: v })} disabled={busy} about={s.step_type}
               blocked={def.qualifies && !architects.length && !canApproveForSa ? { approve: NEEDS_ARCHITECT } : {}} />
             {def.qualifies && !architects.length && form.sa_response !== 'approve' && <p className="mt-1 text-[11px] text-slate-500">{canApproveForSa ? 'No solution architect is picked: as an admin or a BD team lead, you can approve in their place.' : 'To approve, first pick the solution architect at the top of this form. An admin or a BD team lead can approve in their place.'}</p>}
             {/* Whoever ticks Approve does it on the named architect's behalf; a saved approval keeps the name of who ticked it. */}
@@ -765,9 +766,10 @@ function ProcessStepEditor({ step: s, user, userOptions, users, gateRule, canApp
           {!readOnly && (s.author?.id === user.id || user.role === 'admin') && (
             <button type="button" className="btn-ghost px-2 py-1 text-xs text-slate-500 hover:text-red-600" onClick={remove} aria-label="Delete staffing event" title="Delete staffing event"><Trash2 size={13} /></button>
           )}
-          {!s.draft && (
+          {/* Done is what closes an event out: off the SAC list, its process tag off the ticket. A review set to Approved by hand before it was submitted can be closed too. */}
+          {(!s.draft || s.gate?.result === 'approved') && (
             <button type="button" className="btn px-2.5 py-1.5 text-xs" onClick={() => save({ done: !form.done })} disabled={busy}
-              title={form.done ? (def.qualifies ? 'Reopen it to make changes: it has to be submitted again to go back to the SAC list' : 'Put it back on the SAC list') : 'Mark it done: it leaves the SAC list'}>
+              title={form.done ? (def.qualifies ? 'Reopen it to make changes: it has to be submitted again to go back to the SAC list' : 'Put it back on the SAC list') : `Close it out: it leaves the SAC list${def.tag ? ` and the ${tagName(def.tag)} tag comes off the ticket` : ''}`}>
               {form.done ? <><RotateCcw size={12} /> Reopen</> : <><Check size={12} /> Done</>}
             </button>
           )}
@@ -780,7 +782,8 @@ function ProcessStepEditor({ step: s, user, userOptions, users, gateRule, canApp
               <RotateCcw size={12} /> Recall from SAC
             </button>
           )}
-          {s.draft && (
+          {/* Already valid and approved inside the ticket: there's nothing to ask the SAC for. */}
+          {s.draft && s.gate?.result !== 'approved' && (
             <button type="button" className="btn-primary bg-emerald-600 px-3 py-1.5 text-xs hover:bg-emerald-700" onClick={() => save({ submit: true })} disabled={busy}
               title="Save it and send it to the SAC list for the solution architect’s approval. The ticket is tagged Initial Gate until then.">
               Submit to SAC
@@ -1381,9 +1384,10 @@ const money = (n, currency) => {
   try { return new Intl.NumberFormat('en-US', { style: 'currency', currency: currency || 'USD', maximumFractionDigits: 0 }).format(n); } catch { return `${n} ${currency}`; }
 };
 const lineTotal = (p) => p.quantity * p.item_price * (1 - p.discount / 100);
+// The form holds only the fields this pane shows: the ones in the ticket's Details box are edited there, and saved as the ticket has them.
 const formOf = (d) => ({
   lost_reason: d.lost_reason ?? '', probability: d.probability ?? '', currency: d.currency ?? '', source: d.source ?? '',
-  followers: d.followers.map((u) => u.id), custom_fields: d.custom_fields, pipeline_id: d.pipeline_id ?? '',
+  followers: d.followers.map((u) => u.id), custom_fields: d.custom_fields.filter((f) => !inDetailsBox(f)), pipeline_id: d.pipeline_id ?? '',
 });
 const orgFormOf = (o) => ({
   name: o?.name ?? '', address: o?.address ?? '', labels: o?.labels ?? [], website: o?.website ?? '', linkedin: o?.linkedin ?? '',
@@ -1434,10 +1438,11 @@ function FieldInput({ field, value, onChange }) {
 }
 
 /**
- * Everything on the Pipedrive deal that has no other place on the ticket (tags sit under the title; stage, value, dates, director and
- * territory at the top): the Summary and Details fields as Pipedrive lays them out (every custom field, with its options), the
- * source, the contact person and participants, the organization, products and installments. Pipedrive's fields keep their key, so
- * a change here is synced; KIT-only fields are a name and a value.
+ * Everything on the Pipedrive deal that has no other place on the ticket (tags sit under the title; stage, value, dates, director,
+ * territory and the rest of the Details box at the top): the remaining Summary and Details fields as Pipedrive lays them out (each
+ * custom field, with its options), the source, the contact person and participants, the organization, products and installments.
+ * Pipedrive's fields keep their key, so a change here is synced; KIT-only fields are a name and a value. The Details box's fields
+ * are left as the ticket has them when this pane saves, and the pane re-reads the ticket whenever it changes elsewhere.
  */
 function DetailsDrawer({ ticket, onClose, onChanged, onDirty }) {
   const [data, setData] = useState(null);
@@ -1447,12 +1452,17 @@ function DetailsDrawer({ ticket, onClose, onChanged, onDirty }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const load = (d) => { setData(d); setForm(formOf(d)); setOrg(orgFormOf(d.organization || { name: ticket.organization })); };
+  const dirtyRef = useRef(false);
+  useEffect(() => { api.get('/users').then((d) => setUsers(d.users)); }, []);
+  // `ticket` is a new object each time the ticket is re-read (a save in the Details box, a tag taken off): unsaved edits here are kept.
   useEffect(() => {
-    api.get(`/tickets/${ticket.id}/details`).then(load);
-    api.get('/users').then((d) => setUsers(d.users));
-  }, [ticket.id]);
+    let live = true;
+    api.get(`/tickets/${ticket.id}/details`).then((d) => { if (live) (dirtyRef.current ? setData : load)(d); });
+    return () => { live = false; };
+  }, [ticket]); // eslint-disable-line react-hooks/exhaustive-deps
   const dirty = !!data && JSON.stringify(form) !== JSON.stringify(formOf(data));
   const orgDirty = !!data && JSON.stringify(org) !== JSON.stringify(orgFormOf(data.organization || { name: ticket.organization }));
+  dirtyRef.current = dirty || orgDirty;
   useEffect(() => { onDirty?.(dirty || orgDirty); }, [dirty, orgDirty]); // eslint-disable-line react-hooks/exhaustive-deps
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
   const setField = (i, k, v) => setForm((f) => ({ ...f, custom_fields: f.custom_fields.map((x, j) => (j === i ? { ...x, [k]: v } : x)) }));
@@ -1467,7 +1477,11 @@ function DetailsDrawer({ ticket, onClose, onChanged, onDirty }) {
     setBusy(true);
     setError('');
     try {
-      if (dirty) load(await api.put(`/tickets/${ticket.id}/details`, { ...form, pipeline_id: form.pipeline_id || null }));
+      // The Details box's fields go back as the ticket has them right now, so a change made there is never undone from here.
+      if (dirty) {
+        const boxed = (await api.get(`/tickets/${ticket.id}/details`)).custom_fields.filter(inDetailsBox);
+        load(await api.put(`/tickets/${ticket.id}/details`, { ...form, custom_fields: [...boxed, ...form.custom_fields], pipeline_id: form.pipeline_id || null }));
+      }
       if (orgDirty) load(await api.put(`/tickets/${ticket.id}/organization`, org));
       onChanged();
     } catch (e) {
@@ -1484,7 +1498,7 @@ function DetailsDrawer({ ticket, onClose, onChanged, onDirty }) {
 
   const userOptions = users.filter((u) => u.active !== 0).map((u) => ({ value: u.id, label: fullName(u) }));
   const lost = data?.deal_status === 'lost';
-  const dealFields = data?.fields?.deal || [];
+  const dealFields = (data?.fields?.deal || []).filter((f) => !inDetailsBox(f));
   const summaryFields = dealFields.filter((f) => f.important);
   const detailFields = dealFields.filter((f) => !f.important);
   const kitOnly = (form?.custom_fields || []).map((x, i) => ({ ...x, i })).filter((x) => !x.key);
@@ -1518,10 +1532,6 @@ function DetailsDrawer({ ticket, onClose, onChanged, onDirty }) {
               )}
               <div className="sm:col-span-2 rounded-lg bg-slate-50 px-3 py-1 text-sm">
                 <Row label="Status">{{ open: 'Open', won: 'Paid', lost: 'Lost' }[data.deal_status] || 'Open'}{data.won_at ? ` · ${stamp(data.won_at)}` : data.lost_at ? ` · ${stamp(data.lost_at)}` : ''}</Row>
-                <Row label="Value">{data.value != null ? money(data.value, form.currency || data.currency) : null}</Row>
-                <Row label="Expected close date">{data.projected_win_date ? shortDate(data.projected_win_date, { month: 'short', day: 'numeric', year: 'numeric' }) : null}</Row>
-                <Row label="Organization">{org.name || null}</Row>
-                <Row label="Contact person">{primary ? contactName(primary) : null}</Row>
               </div>
               {lost && (
                 <label className="sm:col-span-2">

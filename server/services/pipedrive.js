@@ -753,6 +753,17 @@ function write({ users, pipelines, stages, deals, persons, organizations, partic
     AND opportunity_title = ? COLLATE NOCASE AND id NOT IN (SELECT row_id FROM main.sample_rows WHERE tbl = 'tickets') LIMIT 1`);
   const lastHistory = db.prepare('SELECT COALESCE(MAX(id), 0) AS id FROM ticket_history WHERE ticket_id = ?');
   const dateHistory = db.prepare('UPDATE ticket_history SET changed_at = ? WHERE ticket_id = ? AND id > ?');
+  const wasDirector = db.prepare('SELECT 1 FROM ticket_history WHERE ticket_id = ? AND bd_director_id = ? LIMIT 1');
+  /**
+   * A synced ticket's owner in KIT (created_by: who may change it) is the deal's owner in Pipedrive. The new owner to set
+   * when the two have parted: the deal's owner changed in Pipedrive since the last pull, or the ticket's owner is someone
+   * who owned the deal before (an earlier change that only moved the BD director), or it has no owner. Null leaves it.
+   */
+  const ownerToSet = (t, pdOwner) => {
+    if (!pdOwner || pdOwner === t.created_by) return null;
+    const before = json.parse(t.pipedrive_snapshot, null)?.bd_director_id ?? null;
+    return !t.created_by || (before && before !== pdOwner) || wasDirector.get(t.id, t.created_by) ? pdOwner : null;
+  };
   const tickets = new Map();
   const tracked = dealTracked();
   const lookups = {
@@ -813,17 +824,19 @@ function write({ users, pipelines, stages, deals, persons, organizations, partic
       if (t.labels_pending) fields.labels = t.labels;
       else fields.labels = json.str([...new Set([...json.parse(fields.labels, []), ...json.parse(t.labels, []).filter((l) => kitOnly.has(String(l).toLowerCase()))])]);
       const reopened = t.deal_status !== 'open' && dealStatus === 'open';
+      const newOwner = ownerToSet(t, view.bd_director_id); // Pipedrive's owner, not a KIT change still waiting to be sent
       db.prepare(`UPDATE tickets SET opportunity_title = @opportunity_title, organization = @organization, organization_id = COALESCE(@organization_id, organization_id),
           pipeline_status = @status, deal_status = @deal_status, value = @value, currency = @currency, probability = @probability, lost_reason = @lost_reason, labels = @labels,
           source = @source, source_channel_id = @source_channel_id, source_origin = @source_origin, source_origin_id = @source_origin_id,
           projected_win_date = COALESCE(@projected_win_date, projected_win_date), pipeline_id = @pipeline_id, custom_fields = @custom, pipedrive_id = @pd,
           pipedrive_snapshot = @snapshot, won_at = @won_at, lost_at = @lost_at,
-          bd_director_id = COALESCE(@owner, bd_director_id), territory_id = COALESCE(@territory, territory_id),
+          bd_director_id = COALESCE(@owner, bd_director_id), territory_id = COALESCE(@territory, territory_id), created_by = COALESCE(@newOwner, created_by),
           done_at = CASE WHEN @reopened THEN NULL ELSE done_at END,
           archived_at = CASE WHEN pipedrive_deleted_at IS NOT NULL THEN NULL ELSE archived_at END, pipedrive_deleted_at = NULL,
           updated_at = CASE WHEN updated_at > @updated THEN updated_at ELSE @updated END
         WHERE id = @id`)
-        .run({ ...fields, status: statusNow, owner, territory, custom: json.str(customOut), pd: d.id, updated: sqlTime(d.update_time), id: t.id, reopened: reopened ? 1 : 0 });
+        .run({ ...fields, status: statusNow, owner, territory, newOwner, custom: json.str(customOut), pd: d.id, updated: sqlTime(d.update_time), id: t.id, reopened: reopened ? 1 : 0 });
+      if (newOwner) tally('dealOwnersChanged');
       // Date any change the update logged when it happened in Pipedrive, not now.
       const stageChanged = t.pipeline_status !== statusNow;
       dateHistory.run(stageChanged ? (closedAt || sqlTime(d.stage_change_time) || sqlTime(d.update_time)) : sqlTime(d.update_time), t.id, before);

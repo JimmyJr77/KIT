@@ -17,7 +17,8 @@ import { statusesFor, listPipelines, defaultPipeline, pipelineForNew, kitPipelin
 import '../sample/registry.js'; // sample_rows, so sample tickets aren't moved off KIT's own pipeline
 import { queueDelete } from '../services/pipedrive.js';
 import { fieldsOf, customDealFields, fieldValue } from '../services/pipedriveFields.js';
-import { PROCESS_TYPES, DECISIONS, SA_RESPONSES, SHARED_FIELDS, cleanReviews, cleanFields, cleanQualification, GATE_OVERRIDES, gateDecision, gateRuleText, QUALIFICATION, milestoneOf, needsApproval } from '../../src/lib/process.js';
+import { termFromFields, withTerm } from '../compensation.js';
+import { PROCESS_TYPES, DECISIONS, SA_RESPONSES, SHARED_FIELDS, cleanReviews, cleanFields, cleanQualification, GATE_OVERRIDES, gateRuleText, QUALIFICATION, milestoneOf, needsApproval } from '../../src/lib/process.js';
 import { listObstacles, strategyText } from '../strategy.js';
 import { addStaffingEvent, queueFromTags, isCriticality, settleTag, staffFromTags, gateFlagger, gateOut, mayOverrideGate, ensureGateDraft, gateRule, saveGateRule, mayEditGateRule, mayApproveForSa } from '../staffing.js';
 import { NEXT_STEP_SQL } from '../activities.js';
@@ -920,7 +921,8 @@ const OWNER_KEYS = ['step_type', 'step_date', 'criticality', 'decision'];
  * qualification (an Initial Gate Review's checklist: { key: 'yes' | 'no' | 1-5 }), submit (sends a draft Initial Gate Review
  * to the SAC list), recall (takes a submitted one back off it, a draft again) and done. Anyone can write the work (fields, reviews, notes, the response, pricing) and mark it done, so
  * solution architects answer from the SAC list; the rest is the ticket owner's or an admin's. Marking it done takes its
- * process tag off the ticket (and the event off the SAC list); reopening it puts the tag back. `architects` (user ids) sets
+ * process tag off the ticket (and the event off the SAC list); reopening it puts the tag back. Nothing but done closes an event:
+ * an approved or denied review keeps its place on the SAC list, and its tag, until then. `architects` (user ids) sets
  * who's staffed to it, the people under Solution Architect & Technical, leaving the rest of the reviews alone.
  */
 r.put('/process/:pid', (req, res) => {
@@ -950,8 +952,9 @@ r.put('/process/:pid', (req, res) => {
   }
   let done = b.done === undefined ? !!p.completed_at : !!b.done;
   // An Initial Gate Review is a draft until it's submitted (`submit`), which sends it to the SAC list for the architect's
-  // approval, asked for afresh each time. Approved, it closes itself and leaves the list. Reopened, it's a draft again: it
-  // has to be submitted again.
+  // approval, asked for afresh each time. Approved or denied, it stays on the list (showing its decision, with the ticket
+  // still tagged) until someone marks it done, as any other event does. Reopened, it's a draft again: it has to be
+  // submitted again.
   const qualifies = !!milestoneOf(type).qualifies;
   let draft = qualifies && !!p.draft;
   // Only a review that needs approval takes approve / deny / need more info; on anything else what's sent is ignored.
@@ -971,8 +974,6 @@ r.put('/process/:pid', (req, res) => {
       if (p.sa_response !== 'approve') return res.status(400).json({ error: 'Pick the solution architect who approved the Technical Fit before approving it. Only an admin or a BD team lead approves in their place.' });
       if (hadArchitects) saResponse = null;
     }
-    const gate = gateDecision({ step_type: type, qualification: b.qualification !== undefined ? b.qualification : json.parse(p.qualification, {}), sa_response: saResponse, gate_override: override, draft }, gateRule());
-    if (gate.status === 'approved' && (!draft || gate.overridden)) { done = true; draft = false; } // a hand-set approval closes it wherever it stands
   }
   db.prepare(`UPDATE ticket_process_steps SET step_type = ?, step_date = ?, reviews = ?, notes = ?, sa_notes = ?, sa_response = ?, sa_response_by = ?, decision = ?, pricing = ?, criticality = ?, fields = ?, qualification = ?, gate_override = ?, gate_override_by = ?, draft = ?,
       completed_at = ?, completed_by = ?, updated_at = datetime('now'), updated_by = ? WHERE id = ?`).run(
@@ -1183,6 +1184,7 @@ const detailsOf = (t) => ({
   source_origin: t.source_origin ?? null, source_origin_id: t.source_origin_id ?? null, source_channel_id: t.source_channel_id ?? null,
   deal_status: t.deal_status || 'open', won_at: t.won_at ?? null, lost_at: t.lost_at ?? null, value: t.value ?? null, projected_win_date: t.projected_win_date ?? null,
   labels: json.parse(t.labels, []), custom_fields: json.parse(t.custom_fields, []), pipedrive_id: t.pipedrive_id ?? null,
+  term: termFromFields(t.custom_fields), // the contract's length, as the Close to closing list reads it: { months, text }
   // For the Details box at the top of the ticket: the deal at a glance, its dates, and the contract it became.
   opportunity_title: t.opportunity_title, organization_name: t.organization ?? null, pipeline_status: t.pipeline_status ?? null,
   statuses: t.ticket_type === 'bid' ? statusesFor(t.pipeline_id) : [],
@@ -1262,7 +1264,8 @@ r.put('/:id/details', ownerOnly(), (req, res) => {
 
 /**
  * The Details box at the top of a pipeline ticket. Body: any of organization (a name), value, gov_lead (a name; blank for
- * none) and fields ({ <Pipedrive field key>: text }; blank clears). These are the deal's own fields, so on a Pipedrive
+ * none), fields ({ <Pipedrive field key>: text }; blank clears) and duration (the contract's length as typed, the same
+ * field the Close to closing list sets). These are the deal's own fields, so on a Pipedrive
  * deal each change goes with the next send; the lead is the deal's contact person, and joins the CRM.
  */
 r.put('/:id/summary', ownerOnly(), (req, res) => {
@@ -1284,6 +1287,10 @@ r.put('/:id/summary', ownerOnly(), (req, res) => {
     const merged = mergeDealFields(json.parse(t.custom_fields, []), b.fields);
     if (merged.error) return res.status(400).json({ error: merged.error });
     set.custom_fields = json.str(merged.list);
+  }
+  if ('duration' in b) {
+    const fields = withTerm(json.parse(set.custom_fields ?? t.custom_fields, []), b.duration);
+    if (fields) set.custom_fields = json.str(fields);
   }
   db.transaction(() => {
     if (set.organization && !set.organization_id) set.organization_id = db.prepare('INSERT INTO organizations (name) VALUES (?)').run(set.organization).lastInsertRowid;

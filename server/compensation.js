@@ -24,6 +24,7 @@
 // earns at the plan's rates like any other, so the page can show what those wins would pay.
 import { db, json, getSetting, setSetting, BD_DIRECTOR_IDS } from './db.js';
 import { inBooks, localToday, bids, isOpen } from './financials.js';
+import { fieldByName } from './services/pipedriveFields.js';
 
 export const SETTINGS_KEY = 'comp_plan';
 export const DEFAULTS = { rate_y1: 3, rate_y2: 2, rate_y3: 1, effective_date: '2026-07-01' };
@@ -94,6 +95,24 @@ export function parseTerm(text) {
 /** Whether a custom field of this name holds the deal's term. */
 export const isTermField = (name) => TERM_FIELD.test(name || '') && !POP_END_FIELD.test(name || '');
 export const TERM_FIELD_NAME = 'Expected Contract Term';
+
+/**
+ * A ticket's custom_fields list with its contract term set to the text typed ("12 months", "1 base + 4 option years"):
+ * its Expected Contract Term field (Pipedrive's, when the deal has one). Empty clears it. null when nothing changes.
+ */
+export function withTerm(customFields, text) {
+  const value = String(text ?? '').trim().slice(0, 200);
+  const fields = [...(Array.isArray(customFields) ? customFields : [])];
+  const at = fields.findIndex((f) => isTermField(f.name));
+  if ((at >= 0 ? fields[at].value || '' : '') === value) return null;
+  if (at >= 0 && value) fields[at] = { ...fields[at], value };
+  else if (at >= 0) fields.splice(at, 1);
+  else {
+    const known = fieldByName('deal', TERM_FIELD_NAME); // Pipedrive's own field keeps its key, so the change is synced
+    fields.push({ ...(known ? { key: known.key } : {}), name: TERM_FIELD_NAME, value });
+  }
+  return fields;
+}
 
 /** The deal's term field, parsed, from its custom fields JSON. */
 export const termFromFields = (customFields) => {

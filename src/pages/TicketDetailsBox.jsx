@@ -1,21 +1,22 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { BriefcaseBusiness, Loader2, Pencil } from 'lucide-react';
+import { BriefcaseBusiness, ExternalLink, Loader2, Pencil } from 'lucide-react';
 import { api } from '../lib/api.js';
 import { useApi } from '../lib/data.js';
 import { parseUtc, shortDate } from '../lib/format.js';
 import { usd } from '../lib/travelCalc.js';
-import { boxFields, fieldChoices, kitFieldLabel } from '../lib/dealFields.js';
+import { detailsBoxFields, durationText, fieldChoices, isGovWin, isPrimeContractor, isPrimeOrSub, kitFieldLabel, primeOrSub } from '../lib/dealFields.js';
 import { AssignmentFields } from './TicketAssignment.jsx';
 
 /** One Pipedrive deal field as an input: its choices when it has them (with "(None)" for blank), else text. */
 export function DealFieldInput({ field, value, onChange, id }) {
   const v = value ?? '';
-  if (field.options?.length) {
+  const choices = fieldChoices(field, v);
+  if (choices.length) {
     return (
       <select id={id} className="input" value={v} onChange={(e) => onChange(e.target.value)}>
         <option value="">(None)</option>
-        {fieldChoices(field, v).map((l) => <option key={l} value={l}>{l}</option>)}
+        {choices.map((l) => <option key={l} value={l}>{l}</option>)}
       </select>
     );
   }
@@ -43,11 +44,17 @@ const leadOf = (d) => {
   const c = d.people.find((p) => p.is_primary);
   return c ? `${c.first_name} ${c.last_name || ''}`.trim() : '';
 };
+/** A box field's value on the ticket. Prime or Sub reads as its choice, whatever was typed in Pipedrive. */
+const valueOf = (d, f) => {
+  const v = d.custom_fields.find((x) => x.key === f.key)?.value ?? '';
+  return isPrimeOrSub(f) ? primeOrSub(v) : v;
+};
 const formOf = (d) => ({
   opportunity_title: d.opportunity_title || '', organization: d.organization_name || '', gov_lead: leadOf(d),
   pipeline_status: d.pipeline_status || '', value: d.value ?? '',
   assign: { bd_director_id: d.bd_director_id ?? '', territory_id: d.territory_id ?? '', projected_win_date: d.projected_win_date || '', win_date_undetermined: d.win_date_undetermined },
-  fields: Object.fromEntries(boxFields(d.fields.deal).map((f) => [f.key, d.custom_fields.find((x) => x.key === f.key)?.value ?? ''])),
+  fields: Object.fromEntries(detailsBoxFields(d.fields.deal).map((f) => [f.key, valueOf(d, f)])),
+  duration: d.term?.text || '',
 });
 
 const Item = ({ label, wide, children }) => (
@@ -76,7 +83,10 @@ export default function TicketDetailsBox({ ticket, editing, canEdit, reloadKey, 
 
   const heading = <h3 className="text-xs font-semibold tracking-wide text-slate-500 uppercase">Details</h3>;
   if (!data || !form) return <>{heading}<p className="py-2 text-xs text-slate-400">{error || 'Loading…'}</p></>;
-  const fields = boxFields(data.fields.deal);
+  const fields = detailsBoxFields(data.fields.deal);
+  const primeSubKey = fields.find(isPrimeOrSub)?.key;
+  /** Prime Contractor is asked for, and shown, only on a deal Knexus subs on. */
+  const shown = (f, values) => !isPrimeContractor(f) || !primeSubKey || values[primeSubKey] === 'Sub';
   const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
 
   const save = async () => {
@@ -94,6 +104,7 @@ export default function TicketDetailsBox({ ticket, editing, canEdit, reloadKey, 
       if (form.gov_lead.trim() !== was.gov_lead) summary.gov_lead = form.gov_lead;
       const changed = Object.entries(form.fields).filter(([k, v]) => v !== was.fields[k]);
       if (changed.length) summary.fields = Object.fromEntries(changed);
+      if (form.duration.trim() !== was.duration.trim()) summary.duration = form.duration;
       if (Object.keys(summary).length) await api.put(`${base}/summary`, summary);
       const assign = Object.fromEntries(Object.entries(form.assign).filter(([k, v]) => String(v ?? '') !== String(was.assign[k] ?? '')).map(([k, v]) => [k, v === '' ? null : v]));
       if (Object.keys(assign).length) await api.put(`${base}/assignment`, assign);
@@ -110,6 +121,12 @@ export default function TicketDetailsBox({ ticket, editing, canEdit, reloadKey, 
   };
 
   if (editing) {
+    const input = (f) => (
+      <div key={f.key}>
+        <label className="label" htmlFor={`box-${f.key}`}>{kitFieldLabel(f.name)}</label>
+        <DealFieldInput id={`box-${f.key}`} field={f} value={form.fields[f.key]} onChange={(v) => setForm((x) => ({ ...x, fields: { ...x.fields, [f.key]: v } }))} />
+      </div>
+    );
     return (
       <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); save(); }}>
         {heading}
@@ -138,12 +155,12 @@ export default function TicketDetailsBox({ ticket, editing, canEdit, reloadKey, 
             <input type="number" min="0" className="input" value={form.value} onChange={(e) => set('value', e.target.value)} />
           </div>
           <AssignmentFields value={form.assign} onChange={(v) => set('assign', v)} />
-          {fields.map((f) => (
-            <div key={f.key}>
-              <label className="label" htmlFor={`box-${f.key}`}>{kitFieldLabel(f.name)}</label>
-              <DealFieldInput id={`box-${f.key}`} field={f} value={form.fields[f.key]} onChange={(v) => setForm((x) => ({ ...x, fields: { ...x.fields, [f.key]: v } }))} />
-            </div>
-          ))}
+          {fields.filter((f) => shown(f, form.fields) && !isGovWin(f)).map(input)}
+          <div>
+            <label className="label" htmlFor="box-duration">Expected contract duration</label>
+            <input id="box-duration" className="input" maxLength={200} value={form.duration} onChange={(e) => set('duration', e.target.value)} placeholder="e.g. 12 months" />
+          </div>
+          {fields.filter(isGovWin).map(input)}
         </div>
         {error && <p className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
         <div className="flex items-center justify-between gap-2">
@@ -159,7 +176,18 @@ export default function TicketDetailsBox({ ticket, editing, canEdit, reloadKey, 
 
   const created = parseUtc(data.created_at);
   const closed = parseUtc(data.won_at || data.lost_at);
-  const custom = (f) => data.custom_fields.find((x) => x.key === f.key)?.value;
+  const values = Object.fromEntries(fields.map((f) => [f.key, valueOf(data, f)]));
+  /** A field's value as read: a date as a date, the GovWin link as a link. */
+  const custom = (f) => {
+    const v = values[f.key];
+    if (!v) return null;
+    if (f.field_type === 'date' && /^\d{4}-\d{2}-\d{2}$/.test(v)) return shortDate(v, longDate);
+    if (isGovWin(f) && /^https?:\/\//i.test(v)) return <a href={v} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-brand-700 hover:underline">Open in GovWin <ExternalLink size={12} /></a>;
+    return v;
+  };
+  // The GovWin link shows only on a ticket that has one.
+  const read = fields.filter((f) => shown(f, values) && (!isGovWin(f) || values[f.key]));
+  const term = data.term || {};
   return (
     <div>
       <div className="mb-1 flex items-center justify-between gap-2">
@@ -176,7 +204,9 @@ export default function TicketDetailsBox({ ticket, editing, canEdit, reloadKey, 
         <Item label="BD director">{data.bd_director_name}</Item>
         <Item label="Territory">{data.territory_name}</Item>
         <Item label="Projected win date">{data.win_date_undetermined ? 'Undetermined' : data.projected_win_date ? shortDate(data.projected_win_date, longDate) : null}</Item>
-        {fields.map((f) => <Item key={f.key} label={kitFieldLabel(f.name)}>{custom(f)}</Item>)}
+        {read.filter((f) => !isGovWin(f)).map((f) => <Item key={f.key} label={kitFieldLabel(f.name)}>{custom(f)}</Item>)}
+        <Item label="Expected contract duration">{durationText(term) ? <span title={term.text || undefined}>{durationText(term)}</span> : null}</Item>
+        {read.filter(isGovWin).map((f) => <Item key={f.key} label={kitFieldLabel(f.name)}>{custom(f)}</Item>)}
         <Item label="Date created">{created?.toLocaleDateString('en-US', longDate)}</Item>
         <Item label="Deal age">{dayCount(days(created, closed || undefined))}</Item>
         <Item label="Inactive days">{closed ? null : dayCount(days(parseUtc(data.last_activity_at)))}</Item>
