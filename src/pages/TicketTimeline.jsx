@@ -172,7 +172,7 @@ export default function TicketTimeline({ ticketId, focus, activityId, initialToo
             </Link>
           ))}
           {t.lost_reason && <span className="rounded bg-red-50 px-1.5 text-red-700" title="Lost reason">{t.lost_reason}</span>}
-          {t.probability != null && <span className="rounded bg-slate-100 px-1.5 text-slate-600" title="Deal probability, set by hand (Pipedrive)">{t.probability}% probability</span>}
+          {t.probability != null && <span className="rounded bg-slate-100 px-1.5 text-slate-600" title="Manual PWIN: set by hand in Deal details (the deal’s probability in Pipedrive)">Manual PWIN {t.probability}%</span>}
           <TicketLabels ticket={t} onChanged={refresh} readOnly={!canEdit} />
         </span>
         </>

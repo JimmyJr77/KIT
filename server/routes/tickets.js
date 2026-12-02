@@ -1230,7 +1230,7 @@ r.put('/:id/details', ownerOnly(), (req, res) => {
   if ('currency' in b) set.currency = text(b.currency)?.toUpperCase() || null;
   if ('probability' in b) {
     const p = b.probability === '' || b.probability == null ? null : Math.round(Number(b.probability));
-    if (p != null && !(p >= 0 && p <= 100)) return res.status(400).json({ error: 'Probability is a percent from 0 to 100' });
+    if (p != null && !(p >= 0 && p <= 100)) return res.status(400).json({ error: 'Manual PWIN is a percent from 0 to 100' });
     set.probability = p;
   }
   if ('labels' in b) { set.labels = cleanLabels(b.labels); set.labels_pending = t.pipedrive_id ? 1 : 0; }

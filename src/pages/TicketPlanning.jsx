@@ -110,7 +110,8 @@ function PeopleDrawer({ ticket, onClose, onChanged }) {
   const [people, setPeople] = useState(null);
   const account = ticket.ticket_type === 'account';
   const noun = account ? 'account' : 'ticket';
-  const load = () => api.get(`/contacts/ticket/${ticket.id}`).then((d) => setPeople(d.contacts));
+  // The primary contact (the deal's contact person in Pipedrive) leads the list.
+  const load = () => api.get(`/contacts/ticket/${ticket.id}`).then((d) => setPeople([...d.contacts].sort((a, b) => Number(b.is_primary) - Number(a.is_primary))));
   useEffect(() => { load(); }, [ticket.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const back = () => { setView('list'); load(); };
   const makePrimary = async (c) => {
@@ -149,15 +150,24 @@ function PeopleDrawer({ ticket, onClose, onChanged }) {
           <ul className="space-y-2">
             {people?.map((c) => (
               <li key={c.id} className="group flex items-start gap-2 rounded-lg border border-slate-200 bg-white p-2.5 hover:border-brand-500">
-                <button type="button" onClick={() => setView(c.id)} className="min-w-0 flex-1 text-left">
-                  <div className="flex items-center gap-2">
+                <div className="min-w-0 flex-1">
+                <button type="button" onClick={() => setView(c.id)} className="block w-full min-w-0 text-left">
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
                     <span className="truncate text-sm font-semibold text-slate-800">{contactName(c)}</span>
                     <RelationshipBadge level={c.relationship} short />
-                    {c.is_primary && <span className="rounded bg-amber-100 px-1.5 text-[10px] font-semibold text-amber-800">Primary</span>}
+                    {c.is_primary && <span className="rounded bg-amber-100 px-1.5 text-[10px] font-semibold text-amber-800" title={account ? undefined : 'The deal’s contact person in Pipedrive: the ticket’s Gov/Client Lead'}>Primary contact</span>}
+                    {(Array.isArray(c.labels) ? c.labels : []).map((l) => <span key={l} className="rounded-full bg-slate-100 px-2 text-[10px] font-medium text-slate-600">{l}</span>)}
                   </div>
                   {contactLine(c) && <div className="truncate text-xs text-slate-500">{contactLine(c)}</div>}
-                  <div className="text-[11px] text-slate-400">{c.interaction_count} interaction{c.interaction_count === 1 ? '' : 's'}{c.last_interaction_at ? ` · last ${stamp(c.last_interaction_at)}` : ''}</div>
                 </button>
+                {(c.phone || c.email) && (
+                  <div className="flex flex-wrap gap-x-3 text-xs">
+                    {c.phone && <a href={`tel:${c.phone}`} className="text-brand-700 hover:underline">{c.phone}</a>}
+                    {c.email && <a href={`mailto:${c.email}`} className="truncate text-brand-700 hover:underline">{c.email}</a>}
+                  </div>
+                )}
+                <div className="text-[11px] text-slate-400">{c.interaction_count} interaction{c.interaction_count === 1 ? '' : 's'}{c.last_interaction_at ? ` · last ${stamp(c.last_interaction_at)}` : ''}</div>
+                </div>
                 {!readOnly && <>
                 <button type="button" onClick={() => makePrimary(c)} title={c.is_primary ? 'No longer the primary contact' : 'Make the primary contact'}
                   aria-label={c.is_primary ? 'No longer the primary contact' : 'Make the primary contact'} aria-pressed={c.is_primary}
@@ -1440,7 +1450,8 @@ function FieldInput({ field, value, onChange }) {
 /**
  * Everything on the Pipedrive deal that has no other place on the ticket (tags sit under the title; stage, value, dates, director,
  * territory and the rest of the Details box at the top): the remaining Summary and Details fields as Pipedrive lays them out (each
- * custom field, with its options), the source, the contact person and participants, the organization, products and installments.
+ * custom field, with its options), the source, the organization, products and installments. The deal's contact person and
+ * participants are in the People pane, the contact person as its primary contact.
  * Pipedrive's fields keep their key, so a change here is synced; KIT-only fields are a name and a value. The Details box's fields
  * are left as the ticket has them when this pane saves, and the pane re-reads the ticket whenever it changes elsewhere.
  */
@@ -1504,8 +1515,6 @@ function DetailsDrawer({ ticket, onClose, onChanged, onDirty }) {
   const kitOnly = (form?.custom_fields || []).map((x, i) => ({ ...x, i })).filter((x) => !x.key);
   const orgField = (key) => (data?.fields?.organization || []).find((f) => f.key === key);
   const orgLabelOptions = (orgField('label_ids') || orgField('label'))?.options || [];
-  const primary = data?.people?.find((c) => c.is_primary) || null;
-  const participants = (data?.people || []).filter((c) => !c.is_primary);
   const synced = !!data?.pipedrive_id;
 
   const fieldBlock = (fields) => fields.map((f) => (
@@ -1541,7 +1550,7 @@ function DetailsDrawer({ ticket, onClose, onChanged, onDirty }) {
                 </label>
               )}
               <label>
-                <span className="label">Probability (%)</span>
+                <span className="label">Manual PWIN (%)</span>
                 <input className="input" type="number" min={0} max={100} value={form.probability} onChange={set('probability')} placeholder="Set by hand" />
                 {synced && data.probability_synced === false && <span className="mt-1 block text-xs text-slate-500">Stays in KIT: Pipedrive has deal probability turned off for this pipeline.</span>}
               </label>
@@ -1569,16 +1578,6 @@ function DetailsDrawer({ ticket, onClose, onChanged, onDirty }) {
               </div>
             ) : (
               <input className="input" value={form.source} onChange={set('source')} placeholder="Where the deal came from" aria-label="Source" />
-            )}
-          </Section>
-
-          <Section title="Person" hint="The deal's contact person and participants. Add or change people in the People pane.">
-            {primary ? <PersonCard person={primary} primary /> : <p className="text-sm text-slate-400">No contact person yet.</p>}
-            {participants.length > 0 && (
-              <div className="mt-2">
-                <span className="text-[11px] font-medium text-slate-500">Participants</span>
-                <ul className="mt-1 space-y-1.5">{participants.map((c) => <li key={c.id}><PersonCard person={c} /></li>)}</ul>
-              </div>
             )}
           </Section>
 
@@ -1650,26 +1649,6 @@ function DetailsDrawer({ ticket, onClose, onChanged, onDirty }) {
 }
 
 /** A person on the deal, as Pipedrive shows them: name, title, labels, work phone and email. */
-function PersonCard({ person: c, primary }) {
-  return (
-    <div className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm">
-      <div className="flex flex-wrap items-center gap-1.5">
-        <span className="font-semibold text-slate-800">{contactName(c)}</span>
-        {primary && <span className="rounded bg-amber-100 px-1.5 text-[10px] font-semibold text-amber-800">Contact person</span>}
-        {(c.labels || []).map((l) => <span key={l} className="rounded-full bg-slate-100 px-2 text-[10px] font-medium text-slate-600">{l}</span>)}
-      </div>
-      <div className="mt-0.5 grid gap-x-4 text-xs text-slate-500 sm:grid-cols-2">
-        <span>First name: <span className="text-slate-700">{c.first_name || '—'}</span></span>
-        <span>Last name: <span className="text-slate-700">{c.last_name || '—'}</span></span>
-        <span>Title: <span className="text-slate-700">{c.role || '—'}</span></span>
-        <span>Organization: <span className="text-slate-700">{c.organization || '—'}</span></span>
-        <span>Phone (work): {c.phone ? <a href={`tel:${c.phone}`} className="text-brand-700 hover:underline">{c.phone}</a> : '—'}</span>
-        <span>Email (work): {c.email ? <a href={`mailto:${c.email}`} className="text-brand-700 hover:underline">{c.email}</a> : '—'}</span>
-      </div>
-    </div>
-  );
-}
-
 /** Products on the deal, each saved as it's added, changed or removed (apart from the fields above). */
 function ProductsSection({ data, currency, onAdd, onEdit, onDelete }) {
   const blank = { name: '', quantity: '1', item_price: '', discount: '' };
