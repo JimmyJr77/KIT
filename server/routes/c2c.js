@@ -1,6 +1,7 @@
 // Close to closing (C2C): the BD Pipeline's list of deals near a decision. Every open pipeline ticket in Under Evaluation
-// (or a stage reports count as Under Evaluation) joins the list on its own; any other pipeline ticket can be added by hand.
-// Anyone can take a ticket off the list: it comes back when it moves into Under Evaluation again, or when it's added again.
+// (or a stage reports count as Under Evaluation) or in Awarded (awarded, not yet paid) joins the list on its own; any other
+// pipeline ticket can be added by hand. Anyone can take a ticket off the list: it comes back when it moves into one of
+// those stages again, or when it's added again.
 // Once on the list a ticket stays when its deal closes: its category then reads from the deal (Awarded, Paid (Won),
 // Closed - Not awarded) instead of its stage, and a paid or closed deal's status is Closed. Notes are the ticket's own
 // comments and notes.
@@ -21,8 +22,10 @@ const SET_STATUSES = ['on_track', 'off_up', 'off_steady', 'off_down'];
 /** How someone expects the deal to come out, set by hand while it's open. */
 const EXPECTATIONS = ['win', 'tossup', 'loss'];
 const EVALUATION = 'Under Evaluation';
-/** The stages the import offers: a ticket in either can be brought onto the list, or left off it, from one screen. */
-const IMPORT_STAGES = ['Under Evaluation', 'Proposal'];
+/** The stages whose open tickets join the list on their own. */
+const AUTO_STAGES = [EVALUATION, 'Awarded'];
+/** The stages the import offers: a ticket in any of them can be brought onto the list, or left off it, from one screen. */
+const IMPORT_STAGES = [...AUTO_STAGES, 'Proposal'];
 const LISTABLE = "t.ticket_type = 'bid' AND t.archive_set_id IS NULL AND t.archived_at IS NULL";
 
 /** The stage a ticket is in, as kept against one taken off the list. */
@@ -30,25 +33,26 @@ const stageKey = (t) => `${t.pipeline_id ?? ''}:${t.pipeline_status ?? ''}`;
 const RESTORE = 'UPDATE c2c_tickets SET removed_at = NULL, removed_stage = NULL';
 
 /**
- * Put every open ticket now in Under Evaluation on the list. One taken off the list comes back on its own only by moving
- * into Under Evaluation after it was taken off: from another stage it was removed in, or having left Under Evaluation and
- * returned (its history shows a stage outside it since). Anything else is added back by hand.
+ * Put every open ticket now in Under Evaluation or Awarded on the list. One taken off the list comes back on its own only
+ * by moving into one of those stages after it was taken off: from another stage it was removed in, or having left the
+ * stage and returned (its history shows a different stage since). Anything else is added back by hand.
  */
 function addEvaluating() {
   const stage = reportStager();
-  const evaluating = (t) => t.deal_status === 'open' && t.pipeline_status != null && stage.of(t.pipeline_id, t.pipeline_status) === EVALUATION;
+  const reported = (t, status = t.pipeline_status) => stage.of(t.pipeline_id, status);
+  const joins = (t) => t.deal_status === 'open' && t.pipeline_status != null && AUTO_STAGES.includes(reported(t));
   const add = db.prepare('INSERT OR IGNORE INTO c2c_tickets (ticket_id) VALUES (?)');
   db.prepare(`SELECT t.id, t.pipeline_id, t.pipeline_status, t.deal_status FROM tickets t
     WHERE ${LISTABLE} AND t.deal_status = 'open' AND t.pipeline_status IS NOT NULL AND t.id NOT IN (SELECT ticket_id FROM c2c_tickets)`).all()
-    .filter(evaluating).forEach((t) => add.run(t.id));
+    .filter(joins).forEach((t) => add.run(t.id));
   const restore = db.prepare(`${RESTORE} WHERE ticket_id = ?`);
   const since = db.prepare('SELECT DISTINCT pipeline_status FROM ticket_history WHERE ticket_id = ? AND changed_at >= ? AND pipeline_status IS NOT NULL');
   db.prepare(`SELECT t.id, t.pipeline_id, t.pipeline_status, t.deal_status, c.removed_stage, c.removed_at FROM c2c_tickets c JOIN tickets t ON t.id = c.ticket_id
-    WHERE c.removed_at IS NOT NULL AND ${LISTABLE}`).all().filter(evaluating).forEach((t) => {
+    WHERE c.removed_at IS NOT NULL AND ${LISTABLE}`).all().filter(joins).forEach((t) => {
     // The stage it was taken off in is kept as "<pipeline id>:<stage>"; none kept means it had already left that stage.
     const at = t.removed_stage == null ? null : t.removed_stage.slice(t.removed_stage.indexOf(':') + 1);
-    const removedEvaluating = at != null && stage.of(t.pipeline_id, at) === EVALUATION;
-    if (!removedEvaluating || since.all(t.id, t.removed_at).some((h) => stage.of(t.pipeline_id, h.pipeline_status) !== EVALUATION)) restore.run(t.id);
+    const now = reported(t);
+    if (at == null || reported(t, at) !== now || since.all(t.id, t.removed_at).some((h) => reported(t, h.pipeline_status) !== now)) restore.run(t.id);
   });
 }
 
@@ -123,8 +127,8 @@ const importsForAnyone = (user) => user.role === 'admin'
 
 /**
  * Every pipeline ticket this person can put on the list, by id: the ones they own or direct (anyone's, for an admin or a
- * BD lead), whatever stage they're in. `offered` marks the open ones in Proposal or Under Evaluation (or a stage reports
- * count as one), which the import lists before anything is searched for.
+ * BD lead), whatever stage they're in. `offered` marks the open ones in Proposal, Under Evaluation (or a stage reports
+ * count as one) or Awarded, which the import lists before anything is searched for.
  */
 function importable(user) {
   const stage = reportStager();

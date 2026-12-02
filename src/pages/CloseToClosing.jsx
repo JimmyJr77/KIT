@@ -78,7 +78,7 @@ const compareBy = ({ key, dir }) => (a, b) => {
 const validSort = (v) => !!SORTS[v?.key] && ['asc', 'desc'].includes(v.dir);
 
 /**
- * Close to closing: every pipeline ticket in Under Evaluation, plus any added by hand, as a table to walk down. A ticket
+ * Close to closing: every pipeline ticket in Under Evaluation or Awarded (not yet paid), plus any added by hand, as a table to walk down. A ticket
  * stays on the list when its deal closes; its category then follows the deal and its status reads Closed. Notes are the ticket's own comments and notes.
  */
 export default function CloseToClosing() {
@@ -187,11 +187,11 @@ export default function CloseToClosing() {
         </div>
         <p className="text-[10px] text-slate-600">{summaryLine}</p>
       </div>
-      <PipelineHeader title="Close to closing" subtitle="Every ticket in Under Evaluation, plus any you add or import. A ticket stays here when its deal closes, unless you take it off."
+      <PipelineHeader title="Close to closing" subtitle="Every ticket in Under Evaluation or Awarded, plus any you add or import. A ticket stays here when its deal closes, unless you take it off."
         scope={scope} onScope={setScope}
         add={<>
           <AddExistingButton title="Add a ticket to Close to closing" skip={listed} refine={purview} onPick={(t) => run(() => api.post('/c2c', { ticket_id: t.id }))} />
-          <button type="button" className="btn h-[38px] py-0" onClick={() => setImporting(true)} title="Pick from your Proposal and Under Evaluation tickets, or search all of your tickets"><ListPlus size={15} /> Import</button>
+          <button type="button" className="btn h-[38px] py-0" onClick={() => setImporting(true)} title="Pick from your Proposal, Under Evaluation and Awarded tickets, or search all of your tickets"><ListPlus size={15} /> Import</button>
         </>}
         search={{ value: q, onChange: setQ }}
         filter={{ options: filter.options, value: filter.value, onChange: filter.setValue }} tags={tags} onTags={setTags}
@@ -246,7 +246,7 @@ export default function CloseToClosing() {
             </thead>
             <tbody className="divide-y divide-slate-100 print:divide-slate-300">
               {rows === null && <tr><td colSpan={10} className="px-4 py-8 text-center text-slate-400">Loading…</td></tr>}
-              {rows?.length === 0 && <tr><td colSpan={10} className="px-4 py-8 text-center text-slate-400">Nothing is in Under Evaluation yet. Add a ticket with the search above.</td></tr>}
+              {rows?.length === 0 && <tr><td colSpan={10} className="px-4 py-8 text-center text-slate-400">Nothing is in Under Evaluation or Awarded yet. Add a ticket with the search above.</td></tr>}
               {rows?.length > 0 && !sorted.length && <tr><td colSpan={10} className="px-4 py-8 text-center text-slate-400">No tickets on the list match.</td></tr>}
               {sorted.map((r) => (
                 <Row key={r.ticket_id} row={r} selected={openId === r.ticket_id} onOpen={() => setOpenId(r.ticket_id)} run={run} />
@@ -272,7 +272,7 @@ export default function CloseToClosing() {
 const STAGE_TONE = { 'Under Evaluation': 'bg-indigo-50 text-indigo-800 ring-indigo-200', Proposal: 'bg-sky-50 text-sky-800 ring-sky-200' };
 
 /**
- * The import: the Proposal and Under Evaluation tickets of the person looking (anyone's, for an admin or a BD lead) as one
+ * The import: the Proposal, Under Evaluation and Awarded tickets of the person looking (anyone's, for an admin or a BD lead) as one
  * list to tick. Ticked tickets are on Close to closing; saving adds the newly ticked and takes the unticked off.
  */
 function ImportDialog({ onClose, onDone }) {
@@ -304,8 +304,8 @@ function ImportDialog({ onClose, onDone }) {
     return [...byId.values()].sort((a, b) => fullName(a).localeCompare(fullName(b), undefined, { sensitivity: 'base' }));
   }, [data]); // eslint-disable-line react-hooks/exhaustive-deps
   const words = q.trim().toLowerCase();
-  const rank = (t) => (!t.offered ? 2 : t.stage === 'Under Evaluation' ? 0 : 1);
-  // Nothing typed: the Proposal and Under Evaluation tickets (and any ticked or unticked here). Typed: any ticket that matches.
+  const rank = (t) => (!t.offered ? 3 : t.stage === 'Awarded' ? 0 : t.stage === 'Under Evaluation' ? 1 : 2);
+  // Nothing typed: the Proposal, Under Evaluation and Awarded tickets (and any ticked or unticked here). Typed: any ticket that matches.
   const shown = useMemo(() => tickets.filter((t) => who === 'all' || t.owner?.id === Number(who) || t.director?.id === Number(who))
     .filter((t) => (words ? `${t.title} ${t.organization || ''}`.toLowerCase().includes(words) : t.offered || on.has(t.ticket_id) !== t.on_list))
     .sort((a, b) => rank(a) - rank(b) || a.title.localeCompare(b.title, undefined, { sensitivity: 'base' })), [data, who, words, on]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -328,7 +328,7 @@ function ImportDialog({ onClose, onDone }) {
         <div className="flex items-start justify-between gap-4 border-b border-slate-200 px-5 py-4">
           <div>
             <h2 className="text-lg font-bold text-slate-900">Import tickets</h2>
-            <p className="mt-0.5 text-sm text-slate-500">{data?.anyone ? 'Open' : 'Your open'} tickets in Proposal and Under Evaluation. Search to find {data?.anyone ? 'any ticket' : 'any of your tickets'} in another stage. Ticked ones are on Close to closing; untick one to leave it off.</p>
+            <p className="mt-0.5 text-sm text-slate-500">{data?.anyone ? 'Open' : 'Your open'} tickets in Proposal, Under Evaluation and Awarded. Search to find {data?.anyone ? 'any ticket' : 'any of your tickets'} in another stage. Ticked ones are on Close to closing; untick one to leave it off.</p>
           </div>
           <button type="button" onClick={onClose} aria-label="Close" className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"><X size={18} /></button>
         </div>
@@ -346,7 +346,7 @@ function ImportDialog({ onClose, onDone }) {
         </div>
         <ul className="min-h-0 flex-1 divide-y divide-slate-100 overflow-y-auto">
           {!data && !error && <li className="px-5 py-8 text-center text-sm text-slate-400">Loading…</li>}
-          {data && !shown.length && <li className="px-5 py-8 text-center text-sm text-slate-400">{words ? 'No tickets match.' : data.anyone ? 'No open tickets are in Proposal or Under Evaluation.' : 'You have no open tickets in Proposal or Under Evaluation.'}</li>}
+          {data && !shown.length && <li className="px-5 py-8 text-center text-sm text-slate-400">{words ? 'No tickets match.' : data.anyone ? 'No open tickets are in Proposal, Under Evaluation or Awarded.' : 'You have no open tickets in Proposal, Under Evaluation or Awarded.'}</li>}
           {shown.map((t) => (
             <li key={t.ticket_id}>
               <label className={`flex cursor-pointer items-center gap-3 px-5 py-2.5 ${on.has(t.ticket_id) ? 'bg-brand-50/50' : 'hover:bg-slate-50'}`}>
