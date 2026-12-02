@@ -86,7 +86,7 @@ function list(user) {
     const outcome = dealOutcome(t);
     return {
       ticket_id: t.id, title: t.opportunity_title, organization: t.organization, value: t.value, currency: t.currency,
-      stage: t.pipeline_status, close_date: t.win_date_undetermined ? null : t.projected_win_date,
+      stage: t.pipeline_status, close_date: t.win_date_undetermined ? null : t.projected_win_date, po_date: t.po_date || null,
       term_months: term.months, term_text: term.text, labels: json.parse(t.labels, []), ...gateFlags(t), added_at: t.added_at,
       outcome, closed: outcome === 'paid' || outcome === 'closed',
       status: SET_STATUSES.includes(t.c_status) ? t.c_status : null,

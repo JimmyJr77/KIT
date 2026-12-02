@@ -16,7 +16,7 @@ const TONES = {
 
 /**
  * Build and download the PDF. `rows` are plain text, already ordered: { title, sub, value, duration, category,
- * closeDate, status, expectation, notes: [{ body, by }] }. `summary` is the line under the title and `date` today's date, both as shown. `logo`
+ * closeDate, poDate, status, expectation, notes: [{ body, by }] }. `summary` is the line under the title and `date` today's date, both as shown. `logo`
  * is the Knexus wordmark as a data URL (1848 × 260), set at the top as on the reports. `metrics` is the value rollup, as on
  * the page: [{ label, value, count }], all text, drawn as a row of boxes above the table.
  */
@@ -73,24 +73,25 @@ export async function downloadC2cPdf({ rows, summary, date, fileName, logo, metr
   autoTable(doc, {
     startY: rollupTop + rollupHeight + (metrics.length ? 8 : 2),
     margin: { left: margin, right: margin, top: margin, bottom: margin + 8 },
-    head: [['Opportunity', 'Value', 'Duration', 'Category', 'Est. Close', 'Status', 'Expectation']],
+    head: [['Opportunity', 'Value', 'Duration', 'Category', 'Est. Close', 'Est. PO', 'Status', 'Expectation']],
     body: rows.map((r) => [
       [plain(r.title), plain(r.sub)].filter(Boolean).join('\n'),
-      plain(r.value), plain(r.duration), plain(r.category), plain(r.closeDate), plain(r.status), plain(r.expectation),
+      plain(r.value), plain(r.duration), plain(r.category), plain(r.closeDate), plain(r.poDate), plain(r.status), plain(r.expectation),
     ]),
     theme: 'plain',
     rowPageBreak: 'avoid',
     styles: { font: 'helvetica', fontSize: 8, textColor: INK, cellPadding: PAD, valign: 'top', overflow: 'linebreak', lineColor: [203, 213, 225], lineWidth: { bottom: 0.5 } },
     headStyles: { fontSize: 7, fontStyle: 'bold', textColor: MUTED, fillColor: [248, 250, 252], lineColor: [148, 163, 184], lineWidth: { bottom: 0.75 } },
     columnStyles: {
-      // 552pt across: the opportunity takes what the others leave (about 150pt).
+      // 552pt across: the opportunity takes what the others leave (about 130pt).
       0: { cellWidth: 'auto', fontStyle: 'bold' },
-      1: { cellWidth: 68, halign: 'right', textColor: [4, 120, 87] },
-      2: { cellWidth: 48 },
-      3: { cellWidth: 80 },
-      4: { cellWidth: 66 },
-      5: { cellWidth: 82, fontStyle: 'bold' },
-      6: { cellWidth: 58, fontStyle: 'bold' },
+      1: { cellWidth: 62, halign: 'right', textColor: [4, 120, 87] },
+      2: { cellWidth: 44 },
+      3: { cellWidth: 72 },
+      4: { cellWidth: 58 },
+      5: { cellWidth: 58 },
+      6: { cellWidth: 72, fontStyle: 'bold' },
+      7: { cellWidth: 56, fontStyle: 'bold' },
     },
     didParseCell: ({ section, column, cell, row }) => {
       if (section === 'head' && column.index === 1) cell.styles.halign = 'right';
@@ -98,7 +99,7 @@ export async function downloadC2cPdf({ rows, summary, date, fileName, logo, metr
       // Room under the line of columns for the deal's status note band.
       const band = bands[row.index];
       if (band) cell.styles.cellPadding = { ...PAD, bottom: PAD.bottom + band.height + 6 };
-      const tone = (column.index === 5 || column.index === 6 || column.index === 3) && TONES[cell.raw];
+      const tone = (column.index === 6 || column.index === 7 || column.index === 3) && TONES[cell.raw];
       if (tone) cell.styles.textColor = tone;
       if (column.index === 3 && tone) cell.styles.fontStyle = 'bold';
     },

@@ -131,7 +131,8 @@ export function AutoTags({ unq, qualified, marketing }) {
 }
 
 /**
- * A row of tags, for ticket cards. With `card` (pipeline cards), tags the viewer has turned off for cards are left out.
+ * A row of tags, for ticket cards. With `card` (pipeline cards, and the SAC and Close to closing lists), tags the viewer has
+ * turned off for cards are left out.
  * `unq`, `qualified` and `marketing` lead the row with the tags KIT works out, which are never left out.
  */
 export function LabelList({ labels, className = '', card = false, unq = false, qualified = false, marketing = null }) {

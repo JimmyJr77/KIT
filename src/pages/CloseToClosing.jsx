@@ -56,6 +56,7 @@ const SORTS = {
   name: { label: 'Name', dir: 'asc', of: (r) => r.title.trim().toLowerCase() || null },
   added: { label: 'Date added', dir: 'desc', of: (r) => r.added_at || null },
   close: { label: 'Est. close date', dir: 'asc', of: (r) => r.close_date || null },
+  po: { label: 'Est. PO date', dir: 'asc', of: (r) => r.po_date || null },
   value: { label: 'Value', dir: 'desc', of: (r) => (r.value == null ? null : Number(r.value)) },
   status: { label: 'Status', dir: 'asc', of: (r) => (r.closed ? 5 : STATUS_RANK[r.status] ?? 4) },
   expectation: { label: 'Expectation', dir: 'asc', of: (r) => EXPECTATION_RANK[r.expectation] ?? 3 },
@@ -151,7 +152,7 @@ export default function CloseToClosing() {
         rows: sorted.map((r) => {
           return {
             title: r.title, sub: [r.organization, r.owner && fullName(r.owner)].filter(Boolean).join(' · '),
-            value: money(r.value), duration: duration(r), category: OUTCOMES[r.outcome]?.label || r.stage || '—', closeDate: closeDate(r.close_date),
+            value: money(r.value), duration: duration(r), category: OUTCOMES[r.outcome]?.label || r.stage || '—', closeDate: closeDate(r.close_date), poDate: closeDate(r.po_date),
             status: r.closed ? CLOSED.label : STATUS[r.status]?.label || 'Not set',
             expectation: EXPECTATION[r.expectation]?.label || 'Not set',
             notes: [...strategyNotes(r), ...shownNotes(r).map((n) => ({ body: n.body, by: noteBy(n) }))],
@@ -227,14 +228,15 @@ export default function CloseToClosing() {
           </dl>
         )}
         <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white print:overflow-visible print:rounded-none print:border-0">
-          <table className="w-full min-w-[76rem] table-fixed text-left text-sm print:min-w-0 print:text-[10px]">
+          <table className="w-full min-w-[85rem] table-fixed text-left text-sm print:min-w-0 print:text-[10px]">
             <thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold tracking-wide text-slate-500 uppercase print:border-slate-400 print:text-[8px]">
               <tr>
-                <th className="w-[22%] px-4 py-2.5 print:w-[23%] print:px-1.5 print:py-1"><SortHead k="name" sort={sort} onSort={sortOn}>Opportunity</SortHead></th>
+                <th className="w-[22%] px-4 py-2.5 print:w-[19%] print:px-1.5 print:py-1"><SortHead k="name" sort={sort} onSort={sortOn}>Opportunity</SortHead></th>
                 <th className="w-28 px-3 py-2.5 text-right print:w-[9%] print:px-1.5 print:py-1"><SortHead k="value" sort={sort} onSort={sortOn}>Value</SortHead></th>
                 <th className="w-24 px-3 py-2.5 print:w-[7%] print:px-1.5 print:py-1">Duration</th>
                 <th className="w-36 px-3 py-2.5 print:w-[11%] print:px-1.5 print:py-1">Category</th>
                 <th className="w-36 px-3 py-2.5 whitespace-nowrap print:w-[10%] print:px-1.5 print:py-1"><SortHead k="close" sort={sort} onSort={sortOn}>Est. Close Date</SortHead></th>
+                <th className="w-36 px-3 py-2.5 whitespace-nowrap print:w-[10%] print:px-1.5 print:py-1"><SortHead k="po" sort={sort} onSort={sortOn}>Est. PO Date</SortHead></th>
                 <th className="w-52 px-3 py-2.5 print:w-[13%] print:px-1.5 print:py-1"><SortHead k="status" sort={sort} onSort={sortOn}>Status</SortHead></th>
                 <th className="w-32 px-3 py-2.5 print:w-[8%] print:px-1.5 print:py-1"><SortHead k="expectation" sort={sort} onSort={sortOn}>Expectation</SortHead></th>
                 <th className="px-3 py-2.5 print:px-1.5 print:py-1">Status note</th>
@@ -242,9 +244,9 @@ export default function CloseToClosing() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 print:divide-slate-300">
-              {rows === null && <tr><td colSpan={9} className="px-4 py-8 text-center text-slate-400">Loading…</td></tr>}
-              {rows?.length === 0 && <tr><td colSpan={9} className="px-4 py-8 text-center text-slate-400">Nothing is in Under Evaluation yet. Add a ticket with the search above.</td></tr>}
-              {rows?.length > 0 && !sorted.length && <tr><td colSpan={9} className="px-4 py-8 text-center text-slate-400">No tickets on the list match.</td></tr>}
+              {rows === null && <tr><td colSpan={10} className="px-4 py-8 text-center text-slate-400">Loading…</td></tr>}
+              {rows?.length === 0 && <tr><td colSpan={10} className="px-4 py-8 text-center text-slate-400">Nothing is in Under Evaluation yet. Add a ticket with the search above.</td></tr>}
+              {rows?.length > 0 && !sorted.length && <tr><td colSpan={10} className="px-4 py-8 text-center text-slate-400">No tickets on the list match.</td></tr>}
               {sorted.map((r) => (
                 <Row key={r.ticket_id} row={r} selected={openId === r.ticket_id} onOpen={() => setOpenId(r.ticket_id)} run={run} />
               ))}
@@ -390,7 +392,7 @@ function Row({ row: r, selected, onOpen, run }) {
       <td className="px-4 py-3 print:px-1.5 print:py-1.5">
         <button type="button" className="text-left font-semibold text-slate-900 hover:text-brand-700">{r.title}</button>
         <div className="mt-0.5 text-xs text-slate-500 print:text-[8px]">{[r.organization, r.owner && fullName(r.owner)].filter(Boolean).join(' · ')}</div>
-        <LabelList labels={r.labels} unq={r.unq} qualified={r.qualified} marketing={r.marketing} className="mt-1.5 print:mt-1 print:origin-top-left print:scale-[0.8]" />
+        <LabelList card labels={r.labels} unq={r.unq} qualified={r.qualified} marketing={r.marketing} className="mt-1.5 print:mt-1 print:origin-top-left print:scale-[0.8]" />
       </td>
       <td className="px-3 py-3 print:px-1.5 print:py-1.5 text-right font-medium whitespace-nowrap text-emerald-700 tabular-nums">{money(r.value)}</td>
       <td className="px-3 py-3 print:px-1.5 print:py-1.5 text-slate-700" onClick={r.can_edit ? stop : undefined}><Duration row={r} run={run} /></td>
@@ -398,6 +400,7 @@ function Row({ row: r, selected, onOpen, run }) {
         {outcome ? <span className={`inline-block rounded-full px-2.5 py-1 text-xs font-semibold ring-1 print:px-1.5 print:py-0.5 print:text-[8px] ${outcome.tone}`} title={r.outcome === 'awarded' ? undefined : `Was in ${r.stage}`}>{outcome.label}</span> : r.stage || '—'}
       </td>
       <td className="px-3 py-3 print:px-1.5 print:py-1.5 whitespace-nowrap text-slate-700" onClick={r.can_edit ? stop : undefined}><CloseDate row={r} run={run} /></td>
+      <td className="px-3 py-3 print:px-1.5 print:py-1.5 whitespace-nowrap text-slate-700" onClick={r.can_edit ? stop : undefined}><CloseDate row={r} run={run} field="po_date" /></td>
       <td className="px-3 py-3 print:px-1.5 print:py-1.5" onClick={stop}>
         {/* On paper, and for anyone who can't set it, the status is a plain pill. */}
         <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ring-1 print:inline-block print:px-1.5 print:py-0.5 print:text-[8px] ${r.closed || !r.can_edit ? 'inline-block whitespace-nowrap' : 'hidden'} ${status?.tone || UNSET}`}
@@ -485,24 +488,29 @@ function Notes({ row: r, run }) {
   );
 }
 
-/** When the deal is expected to close. Its owner (or an admin) clicks the date, or the dash where one would be, to set it. It saves to the ticket as its projected win date. */
-function CloseDate({ row: r, run }) {
+/**
+ * A date on the ticket its owner (or an admin) clicks, or the dash where one would be, to set: the est. close date (the
+ * ticket's projected close date), or with `field` po_date the est. PO date (its projected PO date). It saves to the ticket.
+ */
+function CloseDate({ row: r, run, field = 'close_date' }) {
   const [value, setValue] = useState(null); // null: not editing
-  if (!r.can_edit) return closeDate(r.close_date);
+  const date = r[field];
+  const what = field === 'po_date' ? 'est. PO date' : 'est. close date';
+  if (!r.can_edit) return closeDate(date);
   const save = () => {
     const next = value;
     setValue(null);
-    if (next === (r.close_date || '') || (next && !/^\d{4}-\d{2}-\d{2}$/.test(next))) return;
-    run(async () => { await api.put(`/tickets/${r.ticket_id}/assignment`, { projected_win_date: next || null }); return api.get('/c2c'); });
+    if (next === (date || '') || (next && !/^\d{4}-\d{2}-\d{2}$/.test(next))) return;
+    run(async () => { await api.put(`/tickets/${r.ticket_id}/assignment`, { [field === 'po_date' ? 'po_date' : 'projected_win_date']: next || null }); return api.get('/c2c'); });
   };
   if (value === null) {
     return (
-      <button type="button" onClick={() => setValue(r.close_date || '')} title="Click to set the est. close date: it saves to the ticket"
-        className="-mx-1.5 w-full rounded px-1.5 py-0.5 text-left hover:bg-white hover:ring-1 hover:ring-slate-300">{closeDate(r.close_date)}</button>
+      <button type="button" onClick={() => setValue(date || '')} title={`Click to set the ${what}: it saves to the ticket`}
+        className="-mx-1.5 w-full rounded px-1.5 py-0.5 text-left hover:bg-white hover:ring-1 hover:ring-slate-300">{closeDate(date)}</button>
     );
   }
   return (
-    <input autoFocus type="date" className="input -mx-1.5 h-7 w-[calc(100%+0.75rem)] px-1.5 py-0 text-sm print:hidden" value={value} aria-label={`Est. close date of ${r.title}`}
+    <input autoFocus type="date" className="input -mx-1.5 h-7 w-[calc(100%+0.75rem)] px-1.5 py-0 text-sm print:hidden" value={value} aria-label={`${what[0].toUpperCase()}${what.slice(1)} of ${r.title}`}
       onChange={(e) => setValue(e.target.value)} onBlur={save}
       onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); if (e.key === 'Escape') setValue(null); }} />
   );
