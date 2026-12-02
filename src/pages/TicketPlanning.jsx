@@ -1,7 +1,7 @@
 import { createContext, Fragment, useContext, useEffect, useRef, useState } from 'react';
 import { tagName, useTagName } from '../components/Labels.jsx';
 import { Link } from 'react-router-dom';
-import { X, Plus, Trash2, Loader2, Check, Eye, ChessPawn, Scale, Sparkles, PenLine, ContactRound, ArrowLeft, Search, Link2, Unlink, Flag, Workflow, Upload, FileText, Download, ChevronDown, ChevronRight, Users, ClipboardList, Star, CalendarCheck, Ticket, Megaphone, RotateCcw } from 'lucide-react';
+import { X, Plus, Trash2, Loader2, Check, Eye, ChessPawn, Scale, PenLine, ContactRound, ArrowLeft, Search, Link2, Unlink, Flag, Workflow, Upload, FileText, Download, ChevronDown, ChevronRight, Users, ClipboardList, Star, CalendarCheck, Ticket, Megaphone, RotateCcw } from 'lucide-react';
 import { useAuth } from '../lib/auth.jsx';
 import Avatar from '../components/Avatar.jsx';
 import { api } from '../lib/api.js';
@@ -1044,7 +1044,6 @@ function StrategyDrawer({ ticket, onClose, onChanged, onDirty }) {
             </section>
           )}
           <CrmSection organization={ticket.organization} ticketId={ticket.id} />
-          <SuggestedStrategy />
         </div>
       ) : <p className="text-sm text-slate-400">Loading…</p>}
     </DrawerShell>
@@ -1177,30 +1176,6 @@ function CrmSection({ organization, ticketId }) {
       <CrmPeople organization={organization} ticketId={ticketId} />
       <CrmObjectives organization={organization} />
     </div>
-  );
-}
-
-/**
- * Where an AI-suggested strategy will go, drawn from the ticket's details, contacts, process steps and assessment.
- * Not connected yet: this is a placeholder, and nothing here is sent anywhere or saved.
- */
-function SuggestedStrategy() {
-  return (
-    <section className="space-y-1.5" aria-label="Suggested strategy">
-      <h4 className="flex items-center gap-1.5 text-xs font-semibold tracking-wide text-slate-500 uppercase">
-        <Sparkles size={13} className="text-violet-500" /> Suggested strategy
-        <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold tracking-normal text-slate-500 normal-case">Coming soon</span>
-      </h4>
-      <div className="space-y-3 rounded-lg border border-dashed border-violet-200 bg-violet-50/40 p-4">
-        <p className="text-sm text-slate-600">
-          An AI-suggested strategy will appear here, drawn from this ticket's details, contacts, process steps and win assessment.
-          It stays separate from yours: copy what's useful into Your strategy.
-        </p>
-        <button type="button" className="btn px-3 py-1.5 text-xs" disabled title="Not connected yet">
-          <Sparkles size={13} /> Generate suggestion
-        </button>
-      </div>
-    </section>
   );
 }
 
