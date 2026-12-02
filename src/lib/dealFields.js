@@ -29,6 +29,8 @@ const named = (start) => (field) => norm(field?.name).startsWith(start);
 export const isPrimeOrSub = named(PRIME_OR_SUB);
 export const isPrimeContractor = named(PRIME_CONTRACTOR);
 export const isGovWin = named(GOVWIN);
+/** The proposal's dates (Pipedrive's RFP Release Date and Proposal Due Date): in the Details box only on a ticket staffed for a Proposal. */
+export const isProposalDate = (field) => named('rfp release date')(field) || named('proposal due date')(field);
 /** Whether a field of this name holds the contract's length (the server's isTermField, which the Close to closing list uses too). */
 export const isTermField = (name) => /expected contract term|contract term|period of performance|pop\b/i.test(name || '') && !/period of performance end|pop end/i.test(name || '');
 /** Whether the Details box holds this field (a definition or a ticket's value: anything with a name), so no other form repeats it. */

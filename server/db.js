@@ -1729,6 +1729,10 @@ Object.entries(DEFAULT_SETTINGS).forEach(([k, v]) => insertSetting.run(k, v));
 // there, or archived here by hand) the ticket says so, and comes back when it's unarchived there.
 addColumn('program_entries', 'installment_id', 'INTEGER REFERENCES ticket_installments(id) ON DELETE CASCADE');
 addColumn('tickets', 'pipedrive_archived_at', 'TEXT');
+// When the purchase order is expected, beside the projected close date. KIT's own: Pipedrive has no field for it.
+addColumn('tickets', 'po_date', 'TEXT');
+// The projected close date a ticket had when it was marked undetermined, so unmarking it brings the date back.
+addColumn('tickets', 'win_date_before', 'TEXT');
 // One-time: link what both sides already had. An installment and a funding entry on the same contract with the same
 // amount and date are one record; what only one side had is copied to the other.
 if (!db.prepare("SELECT 1 FROM settings WHERE key = 'funding_installments_linked'").get()) {
@@ -2087,6 +2091,8 @@ addColumn('meetings', 'objectives', 'TEXT'); // what we want out of the meeting
   addColumn('ticket_process_steps', 'gate_override', 'TEXT');
   addColumn('ticket_process_steps', 'gate_override_by', 'INTEGER REFERENCES users(id) ON DELETE SET NULL');
   addColumn('ticket_files', 'process_field', 'TEXT');
+  // When the work is asked for by. NULL follows the due date (step_date); set, it's a date of its own that moving the due date leaves alone.
+  addColumn('ticket_process_steps', 'requested_date', 'TEXT');
   // Milestones recorded before were a record of what had happened: those dated before today (or undated) count as done, so
   // only ones still ahead join the SAC list.
   if (firstTime) db.exec(`UPDATE ticket_process_steps SET completed_at = created_at WHERE step_date IS NULL OR step_date < date('now')`);

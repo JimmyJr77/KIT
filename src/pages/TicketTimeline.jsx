@@ -157,8 +157,8 @@ export default function TicketTimeline({ ticketId, focus, activityId, initialToo
           {t.deal_status === 'won' && <span className="flex items-center gap-1 rounded bg-emerald-100 px-1.5 font-semibold text-emerald-800" title={t.won_at ? `Paid ${stamp(t.won_at)}` : 'Paid'}><Trophy size={11} /> Paid</span>}
           {t.deal_status === 'lost' && <span className="flex items-center gap-1 rounded bg-red-100 px-1.5 font-semibold text-red-800" title={t.lost_at ? `Lost ${stamp(t.lost_at)}` : 'Lost'}><XCircle size={11} /> Lost</span>}
           {isBid && t.deal_status === 'open' && !t.projected_win_date && !t.win_date_undetermined && (
-            canEdit ? <button type="button" onClick={editDetails} className="rounded bg-amber-50 px-1.5 text-amber-800 ring-1 ring-amber-200 hover:bg-amber-100" title="Set the projected win date in Details">No win date</button>
-              : <span className="rounded bg-amber-50 px-1.5 text-amber-800 ring-1 ring-amber-200">No win date</span>
+            canEdit ? <button type="button" onClick={editDetails} className="rounded bg-amber-50 px-1.5 text-amber-800 ring-1 ring-amber-200 hover:bg-amber-100" title="Set the projected close date in Details">No close date</button>
+              : <span className="rounded bg-amber-50 px-1.5 text-amber-800 ring-1 ring-amber-200">No close date</span>
           )}
           {t.event_id && (
             <Link to={`/events?open=${t.event_id}`} className="flex items-center gap-1 rounded bg-sky-50 px-1.5 text-sky-800 hover:underline" title="The event this ticket supports">

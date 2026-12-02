@@ -133,13 +133,14 @@ export default function SolutionArchitectCoordination() {
       <div className="min-h-0 flex-1 overflow-auto bg-slate-50 p-6">
         <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
           <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
-            <table className="w-full min-w-[114rem] table-fixed text-left text-sm">
+            <table className="w-full min-w-[123rem] table-fixed text-left text-sm">
               <thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold tracking-wide text-slate-500 uppercase">
                 <tr>
                   <th className="w-12 py-2.5 pl-3">#</th>
                   <th className="w-[16%] px-3 py-2.5">Opportunity</th>
                   <th className="w-44 px-3 py-2.5">Staffing event</th>
                   <th className="w-36 px-3 py-2.5">Due date</th>
+                  <th className="w-36 px-3 py-2.5" title="When the work is asked for by: the due date unless it’s been given a date of its own">Requested date</th>
                   <th className="w-36 px-3 py-2.5">Category</th>
                   <th className="w-44 px-3 py-2.5">How critical</th>
                   <th className="w-32 px-3 py-2.5">Architects</th>
@@ -152,13 +153,13 @@ export default function SolutionArchitectCoordination() {
               </thead>
               <SortableContext items={shown.map((r) => r.id)} strategy={verticalListSortingStrategy}>
                 <tbody className="divide-y divide-slate-100">
-                  {rows === null && <tr><td colSpan={11} className="px-4 py-8 text-center text-slate-400">Loading…</td></tr>}
+                  {rows === null && <tr><td colSpan={12} className="px-4 py-8 text-center text-slate-400">Loading…</td></tr>}
                   {rows?.length === 0 && (
-                    <tr><td colSpan={11} className="px-4 py-8 text-center text-slate-400">
+                    <tr><td colSpan={12} className="px-4 py-8 text-center text-slate-400">
                       {showDone ? 'Nothing is done yet.' : 'Nothing is staffed yet. Use Staff Ticket in a pipeline ticket, drag a ticket onto a bucket on the board, or give it a process tag.'}
                     </td></tr>
                   )}
-                  {rows?.length > 0 && !shown.length && <tr><td colSpan={11} className="px-4 py-8 text-center text-slate-400">No staffing events match.</td></tr>}
+                  {rows?.length > 0 && !shown.length && <tr><td colSpan={12} className="px-4 py-8 text-center text-slate-400">No staffing events match.</td></tr>}
                   {shown.map((r, i) => (
                     <Row key={r.id} row={r} n={i + 1} draggable={canDrag && (scope === 'all' || r.mine)} selected={open?.id === r.id} user={user} architects={architects} canApproveForSa={canApproveForSa}
                       onOpen={() => setOpen({ ticket_id: r.ticket_id, id: r.id })} run={run} onRequestSaved={requestSaved} />
@@ -214,6 +215,9 @@ function Row({ row: r, n, draggable, selected, onOpen, run, architects, onReques
       </td>
       <td className="px-3 py-3 whitespace-nowrap" onClick={r.can_edit && !r.completed_at ? stop : undefined}>
         {r.completed_at ? <span className="text-xs text-emerald-700">Done {stamp(r.completed_at)}</span> : <DueCell row={r} onSave={(v) => put({ step_date: v || null })} />}
+      </td>
+      <td className="px-3 py-3 whitespace-nowrap" onClick={r.can_edit && !r.completed_at ? stop : undefined}>
+        {r.completed_at ? <DueDate date={r.requested_date} done year className="text-sm" word="" none="—" /> : <DueCell row={r} field="requested_date" what="requested date" onSave={(v) => put({ requested_date: v || null })} />}
       </td>
       <td className="px-3 py-3 text-slate-700" title="The stage the ticket is in now">{r.stage || '—'}</td>
       <td className="px-3 py-3" onClick={r.can_edit ? stop : undefined}>
@@ -395,20 +399,23 @@ function ArchitectCell({ row: r, options, onSave }) {
 }
 
 /** The due date. The ticket's owner (or an admin) clicks it, or "No due date", to set it. */
-function DueCell({ row: r, onSave }) {
+/** A date on the row its owner clicks to change: the due date, or (`field` requested_date) the date the work is asked for by. */
+function DueCell({ row: r, onSave, field = 'due_date', what = 'due date' }) {
   const [value, setValue] = useState(null); // null: not editing
-  if (!r.can_edit) return <DueDate date={r.due_date} done={false} year className="text-sm" />;
+  const date = r[field];
+  const words = field === 'due_date' ? {} : { word: '', none: '—' };
+  if (!r.can_edit) return <DueDate date={date} done={false} year className="text-sm" {...words} />;
   if (value === null) {
     return (
-      <button type="button" onClick={() => setValue(r.due_date || '')} title="Click to set the due date"
+      <button type="button" onClick={() => setValue(date || '')} title={`Click to set the ${what}`}
         className="-mx-1.5 rounded px-1.5 py-0.5 text-left text-sm hover:bg-white hover:ring-1 hover:ring-slate-300">
-        <DueDate date={r.due_date} done={false} year />
+        <DueDate date={date} done={false} year {...words} />
       </button>
     );
   }
-  const save = () => { const next = value; setValue(null); if (next !== (r.due_date || '')) onSave(next); };
+  const save = () => { const next = value; setValue(null); if (next !== (date || '')) onSave(next); };
   return (
-    <input autoFocus type="date" className="input -mx-1.5 h-7 w-36 px-1.5 py-0 text-sm" value={value} aria-label={`Due date of ${r.step_type} for ${r.title}`}
+    <input autoFocus type="date" className="input -mx-1.5 h-7 w-36 px-1.5 py-0 text-sm" value={value} aria-label={`${what[0].toUpperCase()}${what.slice(1)} of ${r.step_type} for ${r.title}`}
       onChange={(e) => setValue(e.target.value)} onBlur={save}
       onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); if (e.key === 'Escape') setValue(null); }} />
   );

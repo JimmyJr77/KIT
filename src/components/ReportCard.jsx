@@ -60,15 +60,15 @@ function explain(key, t) {
     },
     progression: {
       assesses: 'Whether pursuits are moving forward and improving our position to win.',
-      how: `The number of pipeline tickets that moved forward at least one stage in the period. An open pipeline ticket is stalled if its stage hasn't changed in ${t.stalledDays} or more days, or its projected win date has passed; stalled pipeline tickets are rolled up by stage below the cards.`,
+      how: `The number of pipeline tickets that moved forward at least one stage in the period. An open pipeline ticket is stalled if its stage hasn't changed in ${t.stalledDays} or more days, or its projected close date has passed; stalled pipeline tickets are rolled up by stage below the cards.`,
       scale: ['80% or more of open pipeline tickets are moving', '60% to 80% moving', 'Under 60% moving'],
-      needs: 'Stage changes on pipeline tickets, and projected win dates.',
+      needs: 'Stage changes on pipeline tickets, and projected close dates.',
     },
     forecast: {
       assesses: 'Whether leadership can rely on our outlook.',
       how: 'Actual bookings in a quarter ÷ the forecast saved at the start of that quarter (value × PWIN of every open pipeline ticket projected to close in it; full value if it had no PWIN). Judged only once the quarter has ended; a year looks at its finished quarters.',
       scale: [`Within ${pctOf(t.forecast.good)} of the forecast`, `Within ${pctOf(t.forecast.watch)}`, `Off by more than ${pctOf(t.forecast.watch)}`],
-      needs: 'Projected win dates on pipeline tickets (the forecast is saved automatically early each quarter) and win assessments for PWIN.',
+      needs: 'Projected close dates on pipeline tickets (the forecast is saved automatically early each quarter) and win assessments for PWIN.',
     },
     accounts: {
       assesses: 'Whether we are building access and shaping future customer demand.',
@@ -291,7 +291,7 @@ export function StalledByStage({ measure, showDirector }) {
         })}
       </div>
       {open && (
-        <SidePanel title={`Stalled in ${open}`} subtitle={`${shown.length} pipeline ticket${shown.length === 1 ? '' : 's'} · ${compact(total(shown))} · no stage change in 45+ days, or past the projected win date`}
+        <SidePanel title={`Stalled in ${open}`} subtitle={`${shown.length} pipeline ticket${shown.length === 1 ? '' : 's'} · ${compact(total(shown))} · no stage change in 45+ days, or past the projected close date`}
           onClose={() => setOpen(null)}>
           <ul className="space-y-2">
             {shown.map((x) => (
@@ -302,7 +302,7 @@ export function StalledByStage({ measure, showDirector }) {
                     <span className="shrink-0 text-sm font-semibold text-slate-700 tabular-nums">{compact(x.value)}</span>
                   </div>
                   <div className="mt-0.5 text-xs text-slate-500">
-                    {[showDirector && x.director, `${x.days} days without a stage change`, x.overdue && 'past its projected win date'].filter(Boolean).join(' · ')}
+                    {[showDirector && x.director, `${x.days} days without a stage change`, x.overdue && 'past its projected close date'].filter(Boolean).join(' · ')}
                   </div>
                 </Link>
               </li>

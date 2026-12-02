@@ -40,7 +40,7 @@ function list(user, { done = false } = {}) {
     return {
       id: p.id, ticket_id: p.ticket_id, title: p.opportunity_title, organization: p.organization, stage: p.pipeline_status, value: p.value,
       labels: json.parse(p.labels, []), ...gateFlags({ id: p.ticket_id, deal_status: p.deal_status, pipeline_id: p.pipeline_id, pipeline_status: p.pipeline_status }),
-      ...gateOut(p, rule), step_type: p.step_type, due_date: p.step_date, criticality: p.criticality || 'queued',
+      ...gateOut(p, rule), step_type: p.step_type, due_date: p.step_date, requested_date: p.requested_date || p.step_date || null, criticality: p.criticality || 'queued',
       request: p.notes || '', sa_notes: p.sa_notes || '', sa_response: p.sa_response || '', sa_response_by: users.get(p.sa_response_by) || null, fields: json.parse(p.fields, {}), decision: p.decision || '', pricing: p.pricing || '',
       files: files.filter((f) => f.process_step_id === p.id).map((f) => ({ id: f.id, field: f.process_field, name: f.original_name, size: f.size, url: f.url ?? null, mine: f.uploaded_by === user.id })),
       // The solution architects staffed to it: who's named under Solution Architect & Technical.

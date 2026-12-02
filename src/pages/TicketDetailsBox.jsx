@@ -5,8 +5,10 @@ import { api } from '../lib/api.js';
 import { useApi } from '../lib/data.js';
 import { parseUtc, shortDate } from '../lib/format.js';
 import { usd } from '../lib/travelCalc.js';
-import { detailsBoxFields, durationText, fieldChoices, isGovWin, isPrimeContractor, isPrimeOrSub, kitFieldLabel, primeOrSub } from '../lib/dealFields.js';
+import { detailsBoxFields, durationText, fieldChoices, isGovWin, isPrimeContractor, isProposalDate, isPrimeOrSub, kitFieldLabel, primeOrSub } from '../lib/dealFields.js';
 import { AssignmentFields } from './TicketAssignment.jsx';
+import { milestoneOf } from '../lib/process.js';
+import { tagName } from '../components/Labels.jsx';
 
 /** One Pipedrive deal field as an input: its choices when it has them (with "(None)" for blank), else text. */
 export function DealFieldInput({ field, value, onChange, id }) {
@@ -49,10 +51,17 @@ const valueOf = (d, f) => {
   const v = d.custom_fields.find((x) => x.key === f.key)?.value ?? '';
   return isPrimeOrSub(f) ? primeOrSub(v) : v;
 };
+/**
+ * The open staffing events whose due dates the box lists, each under its tag: "RFI Due Date", "Initial Gate Due Date". A
+ * Proposal's is the deal's Proposal Due Date, listed with them (and the RFP Release Date) once the ticket is staffed for one.
+ */
+const eventsOf = (d) => (d.events || []).filter((e) => e.step_type !== 'Proposal');
+const eventLabel = (e) => { const m = milestoneOf(e.step_type); return `${m.tag ? tagName(m.tag) : e.step_type} Due Date`; };
 const formOf = (d) => ({
   opportunity_title: d.opportunity_title || '', organization: d.organization_name || '', gov_lead: leadOf(d),
   pipeline_status: d.pipeline_status || '', value: d.value ?? '',
-  assign: { bd_director_id: d.bd_director_id ?? '', territory_id: d.territory_id ?? '', projected_win_date: d.projected_win_date || '', win_date_undetermined: d.win_date_undetermined },
+  assign: { bd_director_id: d.bd_director_id ?? '', territory_id: d.territory_id ?? '', projected_win_date: d.projected_win_date || '', win_date_undetermined: d.win_date_undetermined, po_date: d.po_date || '', last_win_date: d.win_date_before || '' },
+  events: Object.fromEntries(eventsOf(d).map((e) => [e.id, e.step_date || ''])),
   fields: Object.fromEntries(detailsBoxFields(d.fields.deal).map((f) => [f.key, valueOf(d, f)])),
   duration: d.term?.text || '',
 });
@@ -85,6 +94,8 @@ export default function TicketDetailsBox({ ticket, editing, canEdit, reloadKey, 
   if (!data || !form) return <>{heading}<p className="py-2 text-xs text-slate-400">{error || 'Loading…'}</p></>;
   const fields = detailsBoxFields(data.fields.deal);
   const primeSubKey = fields.find(isPrimeOrSub)?.key;
+  // The proposal's dates (its due date and the RFP's release) join the staffing events' dates once the ticket is staffed for a Proposal.
+  const proposalDates = data.proposal_staffed ? fields.filter(isProposalDate).reverse() : [];
   /** Prime Contractor is asked for, and shown, only on a deal Knexus subs on. */
   const shown = (f, values) => !isPrimeContractor(f) || !primeSubKey || values[primeSubKey] === 'Sub';
   const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
@@ -109,6 +120,9 @@ export default function TicketDetailsBox({ ticket, editing, canEdit, reloadKey, 
       const assign = Object.fromEntries(Object.entries(form.assign).filter(([k, v]) => String(v ?? '') !== String(was.assign[k] ?? '')).map(([k, v]) => [k, v === '' ? null : v]));
       if (Object.keys(assign).length) await api.put(`${base}/assignment`, assign);
       if (form.pipeline_status !== was.pipeline_status) await api.put(`${base}/stage`, { pipeline_status: form.pipeline_status || null });
+      for (const [id, date] of Object.entries(form.events)) {
+        if (date !== was.events[id]) await api.put(`/tickets/process/${id}`, { step_date: date || null });
+      }
       onDone();
     } catch (e) {
       setError(e.message);
@@ -155,12 +169,19 @@ export default function TicketDetailsBox({ ticket, editing, canEdit, reloadKey, 
             <input type="number" min="0" className="input" value={form.value} onChange={(e) => set('value', e.target.value)} />
           </div>
           <AssignmentFields value={form.assign} onChange={(v) => set('assign', v)} />
-          {fields.filter((f) => shown(f, form.fields) && !isGovWin(f)).map(input)}
+          {fields.filter((f) => shown(f, form.fields) && !isGovWin(f) && !isProposalDate(f)).map(input)}
           <div>
             <label className="label" htmlFor="box-duration">Expected contract duration</label>
             <input id="box-duration" className="input" maxLength={200} value={form.duration} onChange={(e) => set('duration', e.target.value)} placeholder="e.g. 12 months" />
           </div>
           {fields.filter(isGovWin).map(input)}
+          {proposalDates.map(input)}
+          {eventsOf(data).map((e) => (
+            <div key={e.id}>
+              <label className="label" htmlFor={`box-event-${e.id}`}>{eventLabel(e)}</label>
+              <input id={`box-event-${e.id}`} type="date" className="input" value={form.events[e.id] ?? ''} onChange={(x) => setForm((f) => ({ ...f, events: { ...f.events, [e.id]: x.target.value } }))} />
+            </div>
+          ))}
         </div>
         {error && <p className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
         <div className="flex items-center justify-between gap-2">
@@ -203,10 +224,13 @@ export default function TicketDetailsBox({ ticket, editing, canEdit, reloadKey, 
         <Item label="Value">{data.value != null ? usd(data.value).replace('.00', '') : null}</Item>
         <Item label="BD director">{data.bd_director_name}</Item>
         <Item label="Territory">{data.territory_name}</Item>
-        <Item label="Projected win date">{data.win_date_undetermined ? 'Undetermined' : data.projected_win_date ? shortDate(data.projected_win_date, longDate) : null}</Item>
-        {read.filter((f) => !isGovWin(f)).map((f) => <Item key={f.key} label={kitFieldLabel(f.name)}>{custom(f)}</Item>)}
+        <Item label="Projected close date">{data.win_date_undetermined ? 'Undetermined' : data.projected_win_date ? shortDate(data.projected_win_date, longDate) : null}</Item>
+        <Item label="Projected PO date">{data.po_date ? shortDate(data.po_date, longDate) : null}</Item>
+        {read.filter((f) => !isGovWin(f) && !isProposalDate(f)).map((f) => <Item key={f.key} label={kitFieldLabel(f.name)}>{custom(f)}</Item>)}
         <Item label="Expected contract duration">{durationText(term) ? <span title={term.text || undefined}>{durationText(term)}</span> : null}</Item>
         {read.filter(isGovWin).map((f) => <Item key={f.key} label={kitFieldLabel(f.name)}>{custom(f)}</Item>)}
+        {proposalDates.map((f) => <Item key={f.key} label={kitFieldLabel(f.name)}>{custom(f)}</Item>)}
+        {eventsOf(data).map((e) => <Item key={e.id} label={eventLabel(e)}>{e.step_date ? shortDate(e.step_date, longDate) : null}</Item>)}
         <Item label="Date created">{created?.toLocaleDateString('en-US', longDate)}</Item>
         <Item label="Deal age">{dayCount(days(created, closed || undefined))}</Item>
         <Item label="Inactive days">{closed ? null : dayCount(days(parseUtc(data.last_activity_at)))}</Item>

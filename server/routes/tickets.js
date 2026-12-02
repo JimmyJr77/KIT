@@ -18,6 +18,7 @@ import '../sample/registry.js'; // sample_rows, so sample tickets aren't moved o
 import { queueDelete } from '../services/pipedrive.js';
 import { fieldsOf, customDealFields, fieldValue } from '../services/pipedriveFields.js';
 import { termFromFields, withTerm } from '../compensation.js';
+import { linkProposalDate, dealDate, setDealDate, PROPOSAL, RFP_RELEASE } from '../dealDates.js';
 import { PROCESS_TYPES, DECISIONS, SA_RESPONSES, SHARED_FIELDS, cleanReviews, cleanFields, cleanQualification, GATE_OVERRIDES, gateRuleText, QUALIFICATION, milestoneOf, needsApproval } from '../../src/lib/process.js';
 import { listObstacles, strategyText } from '../strategy.js';
 import { addStaffingEvent, queueFromTags, isCriticality, settleTag, staffFromTags, gateFlagger, gateOut, mayOverrideGate, ensureGateDraft, gateRule, saveGateRule, mayEditGateRule, mayApproveForSa } from '../staffing.js';
@@ -303,6 +304,7 @@ r.post('/', (req, res) => {
       @bd_director_id, @territory_id, @projected_win_date, @win_date_undetermined, @pipeline_id)`)
     .run({ ...fields, ...assign, ticket_type: type, created_by: req.user.id, pipeline_id: pipeline?.id ?? null }).lastInsertRowid;
   if (type === 'bid') {
+    if (isoDate(req.body?.po_date)) db.prepare('UPDATE tickets SET po_date = ? WHERE id = ?').run(isoDate(req.body.po_date), id);
     if (dealFields.list.length) db.prepare('UPDATE tickets SET custom_fields = ? WHERE id = ?').run(json.str(dealFields.list), id);
     if (String(req.body?.gov_lead ?? '').trim()) setGovLead(ticketRow(id), req.body.gov_lead, req.user.id);
     linkGoogleSolution(id, 'field');
@@ -378,8 +380,8 @@ export function bidAssignment(body = {}, userId, accountType) {
 }
 
 /**
- * Body: { bd_director_id?, territory_id?, projected_win_date?, win_date_undetermined? } (null clears). Who a pipeline ticket
- * belongs to and when it's expected to be won. Marking the date undetermined clears the date, and setting a date clears it.
+ * Body: { bd_director_id?, territory_id?, projected_win_date?, win_date_undetermined?, po_date? } (null clears). Who a pipeline ticket
+ * belongs to, when it's expected to close (the projected close date: Pipedrive's expected close date) and when its PO is expected. Marking the date undetermined clears the date, and setting a date clears it.
  */
 r.put('/:id/assignment', ownerOnly(), (req, res) => {
   const t = ticketRow(req.params.id);
@@ -400,18 +402,27 @@ r.put('/:id/assignment', ownerOnly(), (req, res) => {
   }
   if (b.projected_win_date !== undefined) {
     vals.wd = b.projected_win_date || null;
-    if (vals.wd && !/^\d{4}-\d{2}-\d{2}$/.test(vals.wd)) return res.status(400).json({ error: 'Projected win date must be a date' });
+    if (vals.wd && !/^\d{4}-\d{2}-\d{2}$/.test(vals.wd)) return res.status(400).json({ error: 'Projected close date must be a date' });
     sets.push('projected_win_date = @wd');
     if (vals.wd) sets.push('win_date_undetermined = 0');
+  }
+  if (b.po_date !== undefined) {
+    vals.po = b.po_date || null;
+    if (vals.po && !/^\d{4}-\d{2}-\d{2}$/.test(vals.po)) return res.status(400).json({ error: 'Projected PO date must be a date' });
+    sets.push('po_date = @po');
   }
   if (b.win_date_undetermined !== undefined) {
     vals.wu = b.win_date_undetermined ? 1 : 0;
     sets.push('win_date_undetermined = @wu');
-    if (vals.wu) sets.push('projected_win_date = NULL');
+    if (vals.wu) {
+      sets.push('projected_win_date = NULL');
+      // The date it had is kept, so unmarking it can bring the date back.
+      if (t.projected_win_date) { vals.before = t.projected_win_date; sets.push('win_date_before = @before'); }
+    }
   }
   if (sets.length) {
     db.prepare(`UPDATE tickets SET ${sets.join(', ')}, updated_at = datetime('now') WHERE id = @id`).run(vals);
-    recordTicketUpdate(req.user, t, 'BD director, territory or win date');
+    recordTicketUpdate(req.user, t, 'BD director, territory or dates');
   }
   res.json({ ticket: ticketRow(t.id) });
 });
@@ -869,6 +880,7 @@ r.delete('/comments/:id', (req, res) => {
 
 const fileOut = (f) => ({ id: f.id, name: f.original_name, size: f.size, mime_type: f.mime_type, created_at: f.created_at, field: f.process_field ?? null, url: f.url ?? null,
   uploaded_by: f.first_name ? { id: f.uploaded_by, first_name: f.first_name, last_name: f.last_name } : null });
+const customOf = (ticketId) => db.prepare('SELECT custom_fields FROM tickets WHERE id = ?').get(ticketId)?.custom_fields;
 const processRow = (id) => db.prepare('SELECT * FROM ticket_process_steps WHERE id = ?').get(id);
 const isoDate = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(String(v || '')) ? String(v) : null);
 
@@ -882,7 +894,10 @@ export function listProcess(ticketId) {
     FROM ticket_process_steps p LEFT JOIN users a ON a.id = p.author_id LEFT JOIN users e ON e.id = p.updated_by LEFT JOIN users r ON r.id = p.sa_response_by
     WHERE p.ticket_id = ? ORDER BY COALESCE(p.step_date, substr(p.created_at, 1, 10)), p.created_at, p.id`).all(ticketId)
     .map((p) => ({
-      id: p.id, step_type: p.step_type, step_date: p.step_date, notes: p.notes || '', sa_notes: p.sa_notes || '', sa_response: p.sa_response || '', reviews: cleanReviews(json.parse(p.reviews, {})),
+      id: p.id, step_type: p.step_type, step_date: p.step_date, notes: p.notes || '',
+      // Asked for by: the due date unless it's been given a date of its own. A Proposal also shows the deal's RFP Release Date.
+      requested_date: p.requested_date || p.step_date || null, requested_set: !!p.requested_date,
+      ...(p.step_type === PROPOSAL ? { rfp_release_date: dealDate(customOf(ticketId), RFP_RELEASE) } : {}), sa_notes: p.sa_notes || '', sa_response: p.sa_response || '', reviews: cleanReviews(json.parse(p.reviews, {})),
       decision: p.decision || '', pricing: p.pricing || '', criticality: p.criticality || 'queued', fields: json.parse(p.fields, {}),
       // An Initial Gate Review's qualification checklist, and whether it passes (the ticket can move into Qualified and beyond).
       qualification: cleanQualification(json.parse(p.qualification, {})),
@@ -913,10 +928,11 @@ r.post('/:id/process', ownerOnly(), (req, res) => {
 });
 
 // What only the ticket's owner (or an admin) sets on a staffing event: what it is, when it's due, how critical, and a gate's decision.
-const OWNER_KEYS = ['step_type', 'step_date', 'criticality', 'decision'];
+const OWNER_KEYS = ['step_type', 'step_date', 'requested_date', 'criticality', 'decision'];
 
 /**
- * Body may hold step_type, step_date (due date), criticality, decision (Proceed, Revise, No-Bid or none), reviews, notes,
+ * Body may hold step_type, step_date (due date), requested_date (when the work is asked for by: blank, or the due date,
+ * follows the due date), rfp_release_date (a Proposal's: the deal's RFP Release Date), criticality, decision (Proceed, Revise, No-Bid or none), reviews, notes,
  * sa_notes and sa_response (the Solution Architect Response: approve, deny, more_info or none), pricing, fields ({ key: text }),
  * qualification (an Initial Gate Review's checklist: { key: 'yes' | 'no' | 1-5 }), submit (sends a draft Initial Gate Review
  * to the SAC list), recall (takes a submitted one back off it, a draft again) and done. Anyone can write the work (fields, reviews, notes, the response, pricing) and mark it done, so
@@ -930,8 +946,10 @@ r.put('/process/:pid', (req, res) => {
   if (!p) return res.status(404).json({ error: 'Staffing event not found' });
   const b = req.body || {};
   const t = ticketRow(p.ticket_id);
-  const changes = (k) => b[k] !== undefined && String(b[k] ?? '') !== String((k === 'decision' ? p.decision : p[k]) ?? '');
-  if (OWNER_KEYS.some(changes)) {
+  const shown = (k) => (k === 'requested_date' ? p.requested_date || p.step_date : p[k]); // what the form was showing for it
+  const changes = (k) => b[k] !== undefined && String(b[k] ?? '') !== String(shown(k) ?? '');
+  const rfpChanges = b.rfp_release_date !== undefined && (isoDate(b.rfp_release_date) || null) !== dealDate(t.custom_fields, RFP_RELEASE);
+  if (OWNER_KEYS.some(changes) || rfpChanges) {
     const denied = ticketEditDenied(req.user, t);
     if (denied) return res.status(403).json({ error: denied });
   }
@@ -975,10 +993,13 @@ r.put('/process/:pid', (req, res) => {
       if (hadArchitects) saResponse = null;
     }
   }
-  db.prepare(`UPDATE ticket_process_steps SET step_type = ?, step_date = ?, reviews = ?, notes = ?, sa_notes = ?, sa_response = ?, sa_response_by = ?, decision = ?, pricing = ?, criticality = ?, fields = ?, qualification = ?, gate_override = ?, gate_override_by = ?, draft = ?,
+  // The requested date: left alone unless it's sent changed. Sent blank, or the same as the due date, it follows the due date again.
+  const dueDate = b.step_date !== undefined ? isoDate(b.step_date) : p.step_date;
+  const requested = changes('requested_date') ? (isoDate(b.requested_date) && isoDate(b.requested_date) !== dueDate ? isoDate(b.requested_date) : null) : p.requested_date;
+  db.prepare(`UPDATE ticket_process_steps SET step_type = ?, step_date = ?, requested_date = ?, reviews = ?, notes = ?, sa_notes = ?, sa_response = ?, sa_response_by = ?, decision = ?, pricing = ?, criticality = ?, fields = ?, qualification = ?, gate_override = ?, gate_override_by = ?, draft = ?,
       completed_at = ?, completed_by = ?, updated_at = datetime('now'), updated_by = ? WHERE id = ?`).run(
     type,
-    b.step_date !== undefined ? isoDate(b.step_date) : p.step_date,
+    dueDate, requested,
     b.reviews !== undefined ? json.str(cleanReviews(b.reviews)) : p.reviews,
     typeof b.notes === 'string' ? b.notes.trim() : p.notes,
     typeof b.sa_notes === 'string' ? b.sa_notes.trim() : p.sa_notes,
@@ -997,6 +1018,11 @@ r.put('/process/:pid', (req, res) => {
     req.user.id, p.id,
   );
   if (type !== p.step_type || done !== !!p.completed_at || draft !== !!p.draft) [...new Set([p.step_type, type])].forEach((k) => settleTag(p.ticket_id, k));
+  // A Proposal's dates are the deal's: its due date is the Proposal Due Date, and its RFP Release Date is the deal's own.
+  if (type === PROPOSAL) {
+    if (rfpChanges) setDealDate(p.ticket_id, RFP_RELEASE, isoDate(b.rfp_release_date));
+    linkProposalDate(p.ticket_id, (dueDate || null) !== (p.step_date || null) ? 'event' : null);
+  }
   touch(p.ticket_id);
   recordTicketUpdate(req.user, t, `Staffing event: ${type}`);
   res.json({ steps: listProcess(p.ticket_id) });
@@ -1184,6 +1210,13 @@ const detailsOf = (t) => ({
   source_origin: t.source_origin ?? null, source_origin_id: t.source_origin_id ?? null, source_channel_id: t.source_channel_id ?? null,
   deal_status: t.deal_status || 'open', won_at: t.won_at ?? null, lost_at: t.lost_at ?? null, value: t.value ?? null, projected_win_date: t.projected_win_date ?? null,
   labels: json.parse(t.labels, []), custom_fields: json.parse(t.custom_fields, []), pipedrive_id: t.pipedrive_id ?? null,
+  po_date: t.po_date ?? null, win_date_before: t.win_date_before ?? null,
+  // Whether the ticket has been staffed for a Proposal (open or done): the Details box shows the proposal's dates only then.
+  proposal_staffed: !!db.prepare('SELECT 1 FROM ticket_process_steps WHERE ticket_id = ? AND step_type = ? LIMIT 1').get(t.id, PROPOSAL),
+  // The staffing events still open, for their due dates in the Details box (a draft only once it has a date).
+  events: t.ticket_type === 'bid' ? db.prepare(`SELECT id, step_type, step_date, requested_date FROM ticket_process_steps
+    WHERE ticket_id = ? AND completed_at IS NULL AND (draft = 0 OR step_date IS NOT NULL) ORDER BY id`).all(t.id)
+    .map((e) => ({ ...e, requested_date: e.requested_date || e.step_date || null })) : [],
   term: termFromFields(t.custom_fields), // the contract's length, as the Close to closing list reads it: { months, text }
   // For the Details box at the top of the ticket: the deal at a glance, its dates, and the contract it became.
   opportunity_title: t.opportunity_title, organization_name: t.organization ?? null, pipeline_status: t.pipeline_status ?? null,
@@ -1255,7 +1288,7 @@ r.put('/:id/details', ownerOnly(), (req, res) => {
       b.followers.forEach((u) => add.run(t.id, Number(u)));
     }
   })();
-  if (set.custom_fields) linkGoogleSolution(t.id, 'field');
+  if (set.custom_fields) { linkGoogleSolution(t.id, 'field'); linkProposalDate(t.id, 'field'); }
   else if (set.labels) linkGoogleSolution(t.id, 'tag');
   touch(t.id);
   recordTicketUpdate(req.user, t, 'Details');
@@ -1297,7 +1330,7 @@ r.put('/:id/summary', ownerOnly(), (req, res) => {
     Object.entries(set).forEach(([k, v]) => db.prepare(`UPDATE tickets SET ${k} = ? WHERE id = ?`).run(v, t.id));
     if ('gov_lead' in b) setGovLead(ticketRow(t.id), b.gov_lead, req.user.id);
   })();
-  if (set.custom_fields) linkGoogleSolution(t.id, 'field');
+  if (set.custom_fields) { linkGoogleSolution(t.id, 'field'); linkProposalDate(t.id, 'field'); }
   touch(t.id);
   recordTicketUpdate(req.user, t, 'Details');
   res.json(detailsOf(ticketRow(t.id)));

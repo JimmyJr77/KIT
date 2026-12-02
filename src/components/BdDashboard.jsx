@@ -458,7 +458,7 @@ function BdNumbers({ numbers: n, isTeam }) {
         <PipelineByPerson className="lg:col-span-2" data={ql.byPerson} />
 
         <ViewCard className="lg:col-span-2" title="Qualified+ expected bookings by quarter"
-          subtitle="Qualified+ pipeline tickets by the quarter of their projected win date. Each column's full height is their full value; pipeline tickets with a PWIN count at value × PWIN, and those without one count at full value and are shown apart."
+          subtitle="Qualified+ pipeline tickets by the quarter of their projected close date. Each column's full height is their full value; pipeline tickets with a PWIN count at value × PWIN, and those without one count at full value and are shown apart."
           table={{ columns: [{ key: 'quarter', label: 'Quarter' }, { key: 'count', label: 'PL tickets', align: 'right' }, { key: 'value', label: 'Full value', align: 'right', format: fullMoney },
             { key: 'adjCount', label: 'With PWIN', align: 'right' }, { key: 'adj', label: 'PWIN-adjusted', align: 'right', format: fullMoney }, { key: 'adjRaw', label: '(their full value)', align: 'right', format: fullMoney },
             { key: 'rawCount', label: 'No PWIN', align: 'right' }, { key: 'raw', label: 'No-PWIN value', align: 'right', format: fullMoney }, { key: 'total', label: 'Expected', align: 'right', format: fullMoney }],

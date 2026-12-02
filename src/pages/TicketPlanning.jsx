@@ -231,7 +231,8 @@ function LinkFromCrm({ ticket, linked, onLinked }) {
 
 const bytes = (n) => (n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(0)} KB` : `${(n / 1048576).toFixed(1)} MB`);
 const today = () => new Date().toLocaleDateString('en-CA');
-const stepForm = (s) => ({ step_type: s.step_type, step_date: s.step_date || '', notes: s.notes, sa_notes: s.sa_notes || '', sa_response: s.sa_response || '', reviews: s.reviews, decision: s.decision || '', pricing: s.pricing || '',
+// requested_date is '' while it follows the due date; rfp_release_date is a Proposal's (the deal's RFP Release Date).
+const stepForm = (s) => ({ step_type: s.step_type, step_date: s.step_date || '', requested_date: s.requested_set ? s.requested_date || '' : '', rfp_release_date: s.rfp_release_date || '', notes: s.notes, sa_notes: s.sa_notes || '', sa_response: s.sa_response || '', reviews: s.reviews, decision: s.decision || '', pricing: s.pricing || '',
   criticality: s.criticality || DEFAULT_CRITICALITY, fields: { ...(s.fields || {}) }, qualification: { ...(s.qualification || {}) }, done: !!s.done });
 const DECISION_STYLE = { Proceed: 'bg-emerald-100 text-emerald-800', Revise: 'bg-amber-100 text-amber-800', 'No-Bid': 'bg-red-100 text-red-800' };
 /** Open ones first, by due date (undated last); done ones after, latest first. */
@@ -239,10 +240,10 @@ const byDue = (a, b) => (a.done - b.done) || (a.done ? String(b.completed_at).lo
   : ((!a.step_date) - (!b.step_date)) || String(a.step_date || '').localeCompare(String(b.step_date || '')) || a.id - b.id);
 
 /** A due date as "Due Dec 4" (with `year`, "Due Dec 4, 2026"), reddened once it's passed while the event is open. */
-export function DueDate({ date, done, year = false, className = '' }) {
-  if (!date) return <span className={`text-slate-400 ${className}`}>No due date</span>;
+export function DueDate({ date, done, year = false, className = '', word = 'Due', none = 'No due date' }) {
+  if (!date) return <span className={`text-slate-400 ${className}`}>{none}</span>;
   const late = !done && date < today();
-  return <span className={`${late ? 'font-semibold text-red-600' : 'text-slate-500'} ${className}`} title={late ? 'Past due' : undefined}>Due {shortDate(date, year ? { month: 'short', day: 'numeric', year: 'numeric' } : undefined)}</span>;
+  return <span className={`${late ? 'font-semibold text-red-600' : 'text-slate-500'} ${className}`} title={late ? 'Past due' : undefined}>{word} {shortDate(date, year ? { month: 'short', day: 'numeric', year: 'numeric' } : undefined)}</span>;
 }
 
 /** A criticality pill. */
@@ -568,6 +569,7 @@ function ProcessStepEditor({ step: s, user, userOptions, users, gateRule, canApp
     reviews: { ...f.reviews, [area]: { ...f.reviews[area], people: v, approved: f.reviews[area].approved.filter((id) => v.includes(id)) } },
   }));
   const def = milestoneOf(form.step_type);
+  const proposal = form.step_type === 'Proposal';
   const architects = form.reviews.technical.people.map((id) => users.find((u) => u.id === id)).filter(Boolean); // the solution architects named on it
   const mayOverride = canOverrideGate(users.find((u) => u.id === user.id)); // a BD lead or an Exec Ldr
   // An earlier milestone keeps its type in the list; new ones are staffing events only.
@@ -577,7 +579,11 @@ function ProcessStepEditor({ step: s, user, userOptions, users, gateRule, canApp
     setBusy(true);
     setError('');
     try {
-      const d = await apply(api.put(`/tickets/process/${s.id}`, { ...form, ...patch }));
+      const body = { ...form, ...patch };
+      // Left to follow the due date, the requested date goes as the due date; only a Proposal has an RFP Release Date.
+      body.requested_date = body.requested_date || body.step_date;
+      if (body.step_type !== 'Proposal') delete body.rfp_release_date;
+      const d = await apply(api.put(`/tickets/process/${s.id}`, body));
       const next = stepForm(d.steps.find((x) => x.id === s.id));
       setForm(next);
       setSaved(JSON.stringify(next));
@@ -643,7 +649,7 @@ function ProcessStepEditor({ step: s, user, userOptions, users, gateRule, canApp
       )}
       {/* What it is, when it's due and how critical: the ticket owner's. */}
       <fieldset disabled={readOnly} className="min-w-0 space-y-2">
-        <div className="grid grid-cols-3 gap-2">
+        <div className="grid grid-cols-2 gap-2">
           <div>
             <label className="mb-0.5 block text-[11px] font-medium text-slate-600" htmlFor={`ps-type-${s.id}`}>Staffing event</label>
             <select id={`ps-type-${s.id}`} className="input py-1.5 text-sm" value={form.step_type} onChange={(e) => set('step_type', e.target.value)}>
@@ -651,9 +657,22 @@ function ProcessStepEditor({ step: s, user, userOptions, users, gateRule, canApp
             </select>
           </div>
           <div>
-            <label className="mb-0.5 block text-[11px] font-medium text-slate-600" htmlFor={`ps-date-${s.id}`}>Due date</label>
-            <input id={`ps-date-${s.id}`} type="date" className="input py-1.5 text-sm" value={form.step_date} onChange={(e) => set('step_date', e.target.value)} />
+            <label className="mb-0.5 block text-[11px] font-medium text-slate-600" htmlFor={`ps-date-${s.id}`}>{def.tag ? tagName(def.tag) : form.step_type} Due Date</label>
+            <input id={`ps-date-${s.id}`} type="date" className="input py-1.5 text-sm" value={form.step_date} onChange={(e) => set('step_date', e.target.value)}
+              title={proposal ? 'The deal’s Proposal Due Date: the same date as in Details and in Pipedrive' : undefined} />
           </div>
+          <div>
+            <label className="mb-0.5 block text-[11px] font-medium text-slate-600" htmlFor={`ps-req-${s.id}`}>Requested Date</label>
+            <input id={`ps-req-${s.id}`} type="date" className="input py-1.5 text-sm" value={form.requested_date || form.step_date} onChange={(e) => set('requested_date', e.target.value === form.step_date ? '' : e.target.value)}
+              title="When the work is asked for by. It’s the due date until it’s given a date of its own, and changing it leaves the due date alone." />
+          </div>
+          {proposal && (
+            <div>
+              <label className="mb-0.5 block text-[11px] font-medium text-slate-600" htmlFor={`ps-rfp-${s.id}`}>RFP Release Date</label>
+              <input id={`ps-rfp-${s.id}`} type="date" className="input py-1.5 text-sm" value={form.rfp_release_date} onChange={(e) => set('rfp_release_date', e.target.value)}
+                title="The deal’s RFP Release Date: the same date as in Details and in Pipedrive" />
+            </div>
+          )}
           <div>
             <label className="mb-0.5 block text-[11px] font-medium text-slate-600" htmlFor={`ps-crit-${s.id}`}>How critical</label>
             <select id={`ps-crit-${s.id}`} className="input py-1.5 text-sm" value={form.criticality} onChange={(e) => set('criticality', e.target.value)}>
@@ -661,6 +680,7 @@ function ProcessStepEditor({ step: s, user, userOptions, users, gateRule, canApp
             </select>
           </div>
         </div>
+        {proposal && <p className="text-[11px] text-slate-500">The Proposal Due Date and RFP Release Date are the deal’s own: they match Details and stay in step with Pipedrive.</p>}
         {def.about && <p className="text-[11px] text-slate-500">{def.phase} · {def.about}{def.tag ? ` · tagged ${tagName(def.tag)}` : ''}</p>}
         {def.gate && !def.qualifies && (
           <div>

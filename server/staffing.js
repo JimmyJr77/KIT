@@ -7,6 +7,7 @@
 import { db, json, getSetting, setSetting, tagName, tagKey } from './db.js';
 import { reportStager, QUALIFIED_STAGES } from './pipelines.js';
 import { recordWork } from './worklog.js';
+import { linkProposalDate, PROPOSAL } from './dealDates.js';
 import { milestoneOf, eventForTag, cleanReviews, cleanQualification, gatePassed, gateDecision, canOverrideGate, cleanGateRule, QUALIFICATION, STAFFING_EVENTS, CRITICALITY, defaultCriticality, PROCESS_TAG_NAMES } from '../src/lib/process.js';
 
 export const isCriticality = (k) => CRITICALITY.some((c) => c.key === k);
@@ -61,7 +62,7 @@ const draftOf = (ticketId, type) => db.prepare('SELECT id FROM ticket_process_st
  */
 export function addStaffingEvent(user, ticketId, type, { dueDate = null, criticality = null, reuse = false, quiet = false, draft = false } = {}) {
   const def = milestoneOf(type);
-  return db.transaction(() => {
+  const made = db.transaction(() => {
     const existing = (reuse || draft) && openOf(ticketId, type);
     const drafted = draftOf(ticketId, type);
     if (draft) { // asked for the form, not for staffing: whatever is there already will do
@@ -83,6 +84,9 @@ export function addStaffingEvent(user, ticketId, type, { dueDate = null, critica
     db.prepare("UPDATE tickets SET updated_at = datetime('now') WHERE id = ?").run(ticketId);
     return { id, created: true };
   })();
+  // A Proposal's due date is the deal's Proposal Due Date: one given here sets it, and without one the deal's date is used.
+  if (type === PROPOSAL) linkProposalDate(ticketId, dueDate && made.created ? 'event' : null);
+  return made;
 }
 
 /** Whether anything has been put into a staffing event: text, a decision, a response, people, documents or notes. */

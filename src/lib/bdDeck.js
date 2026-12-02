@@ -227,7 +227,7 @@ export function buildDeck(pptx, r, logos) {
   });
 
   // Projected bookings by quarter
-  const ex = page(pptx, 'Projected bookings by quarter', 'Open pipeline tickets by projected win date. With a PWIN: value × PWIN. Without one: full value, shown apart.');
+  const ex = page(pptx, 'Projected bookings by quarter', 'Open pipeline tickets by projected close date. With a PWIN: value × PWIN. Without one: full value, shown apart.');
   ex.addChart(pptx.ChartType.bar, [
     { name: 'PWIN-adjusted (value × PWIN)', labels: q.map((x) => shortQuarter(x.quarter)), values: q.map((x) => x.adjusted.weighted) },
     { name: 'No PWIN yet (full value)', labels: q.map((x) => shortQuarter(x.quarter)), values: q.map((x) => x.unadjusted.value) },
@@ -277,7 +277,7 @@ export function buildDeck(pptx, r, logos) {
   // Stalled pursuits: a rollup by stage, the same numbers as the dashboard's cards. The tickets aren't listed.
   if (stalled.length) {
     const stages = m.progression.stalledStages || [...new Set(stalled.map((x) => x.stage))];
-    const st = page(pptx, `Stalled pursuits (${stalled.length})`, 'Open pipeline tickets with no stage change in 45+ days, or past their projected win date');
+    const st = page(pptx, `Stalled pursuits (${stalled.length})`, 'Open pipeline tickets with no stage change in 45+ days, or past their projected close date');
     tiles(pptx, st, TOP, 1.4, stages.map((stage) => {
       const xs = stalled.filter((x) => x.stage === stage);
       return { label: stage, big: String(xs.length), note: money(sum(xs.map((x) => x.value || 0))), accent: STATUS.watch.color };

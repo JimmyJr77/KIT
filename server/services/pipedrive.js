@@ -16,6 +16,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { db, json, getSetting, setSetting, TERRITORY_RENAMES } from '../db.js';
+import { linkProposalDate } from '../dealDates.js';
 import { linkGoogleSolution } from '../leads.js';
 import { mirrorCards } from '../activities.js';
 import { hashPassword } from '../auth.js';
@@ -837,6 +838,7 @@ function write({ users, pipelines, stages, deals, persons, organizations, partic
         WHERE id = @id`)
         .run({ ...fields, status: statusNow, owner, territory, newOwner, custom: json.str(customOut), pd: d.id, updated: sqlTime(d.update_time), id: t.id, reopened: reopened ? 1 : 0 });
       if (newOwner) tally('dealOwnersChanged');
+      linkProposalDate(t.id); // the deal's Proposal Due Date is its Proposal staffing event's due date
       // Date any change the update logged when it happened in Pipedrive, not now.
       const stageChanged = t.pipeline_status !== statusNow;
       dateHistory.run(stageChanged ? (closedAt || sqlTime(d.stage_change_time) || sqlTime(d.update_time)) : sqlTime(d.update_time), t.id, before);
