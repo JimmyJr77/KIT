@@ -41,7 +41,8 @@ const UNSET = 'bg-white text-slate-500 ring-slate-300';
 const duration = (r) => durationText({ months: r.term_months, text: r.term_text }) || '—';
 /** A row's open strategies as status notes for the download: each obstacle with the strategies for getting past it. */
 const strategyNotes = (r) => (r.strategies || []).map((o) => ({
-  body: [o.obstacle && `Obstacle: ${o.obstacle}`, ...o.strategies.map((s) => `Strategy: ${s}`)].filter(Boolean).join('\n'), by: 'Open strategy',
+  // A blank line between the obstacle and its strategies; none between the strategies.
+  body: [o.obstacle && `Obstacle: ${o.obstacle}`, o.strategies.map((s) => `Strategy: ${s}`).join('\n')].filter(Boolean).join('\n\n'), by: 'Open strategy',
 })).filter((n) => n.body);
 
 /** The notes a row shows, newest first: the ones picked for it, else its latest. */
@@ -460,9 +461,12 @@ function Notes({ row: r, run }) {
       {editing === 'new' && <NoteBox onSave={add} onCancel={() => setEditing(null)} label={`New status note on ${r.title}`} />}
       {strategies.map((o) => (
         <div key={o.id} className={text}>
-          {o.obstacle && <div title="An obstacle still open in the ticket’s Strategy section">{o.obstacle}</div>}
-          {o.strategies.map((s, i) => <div key={i} className="line-clamp-4 print:line-clamp-6"><span className="mr-1 text-brand-600" aria-hidden="true">›</span>{s}</div>)}
-          {!o.strategies.length && <div className="text-slate-400">No strategy yet</div>}
+          {/* The obstacle, a space, then its strategies one under the other with no space between them. */}
+          {o.obstacle && <div title="An obstacle still open in the ticket’s Strategy section"><span className="font-semibold text-slate-900">Obstacle:</span> {o.obstacle}</div>}
+          <div className={o.obstacle ? 'mt-2 print:mt-1' : ''}>
+            {o.strategies.map((s, i) => <div key={i} className="line-clamp-4 print:line-clamp-6"><span className="font-semibold text-slate-900">Strategy:</span> {s}</div>)}
+            {!o.strategies.length && <div className="text-slate-400">No strategy yet</div>}
+          </div>
         </div>
       ))}
       {!shown.length && !strategies.length && editing !== 'new' && <div className="hidden text-sm text-slate-400 print:block print:text-[9px]">No notes yet</div>}
