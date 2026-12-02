@@ -3,12 +3,12 @@ import { createPortal } from 'react-dom';
 import { DndContext, PointerSensor, KeyboardSensor, closestCenter, useSensor, useSensors } from '@dnd-kit/core';
 import { SortableContext, useSortable, arrayMove, verticalListSortingStrategy, sortableKeyboardCoordinates } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import { GripVertical, Check, RotateCcw, Trash2, Plus } from 'lucide-react';
+import { GripVertical, Check, RotateCcw, Trash2, Plus, ArrowUp, ArrowDown } from 'lucide-react';
 import { api } from '../lib/api.js';
 import { useAuth } from '../lib/auth.jsx';
 import Avatar from '../components/Avatar.jsx';
-import { fullName, stamp } from '../lib/format.js';
-import { LabelList, byTags, tagName, useTagName } from '../components/Labels.jsx';
+import { fullName } from '../lib/format.js';
+import { LabelList, byTags, withoutTags, tagName } from '../components/Labels.jsx';
 import { PROCESS_TYPES, CRITICALITY, SA_FIELD, REQUEST_FIELD, milestoneOf, needsApproval } from '../lib/process.js';
 import { DueDate, CriticalityPill, GateTag } from './TicketPlanning.jsx';
 import TicketTimeline from './TicketTimeline.jsx';
@@ -18,7 +18,6 @@ import { useStored } from '../lib/stored.js';
 import LinkText from '../components/LinkText.jsx';
 
 const CRIT_RANK = Object.fromEntries(CRITICALITY.map((c, i) => [c.key, i]));
-const today = () => new Date().toLocaleDateString('en-CA');
 // Priority order: the list's own order (yours on My tickets, the team lead's on All), then how critical, then due date.
 const rankOf = (scope) => (r) => (scope === 'mine' ? r.my_rank : r.master_rank);
 const priorityCompare = (scope) => (a, b) => {
@@ -28,33 +27,44 @@ const priorityCompare = (scope) => (a, b) => {
   return (CRIT_RANK[a.criticality] - CRIT_RANK[b.criticality]) || dueCompare(a, b);
 };
 const dueCompare = (a, b) => ((!a.due_date) - (!b.due_date)) || String(a.due_date || '').localeCompare(String(b.due_date || '')) || a.id - b.id;
+// The columns a click on their heading sorts by. `of` gives what a row sorts on (null: nothing set, which goes last either way).
+const STAGE_ORDER = ['Prospecting', 'Qualified', 'Capture', 'Proposal', 'Under Evaluation', 'Awarded'];
+const stageRank = (s) => { const i = STAGE_ORDER.indexOf(s); return i < 0 ? STAGE_ORDER.length : i; };
 const SORTS = {
-  priority: { label: 'Priority order', compare: priorityCompare },
-  due: { label: 'Due date', compare: () => dueCompare },
-  critical: { label: 'How critical', compare: () => (a, b) => (CRIT_RANK[a.criticality] - CRIT_RANK[b.criticality]) || dueCompare(a, b) },
-  event: { label: 'Staffing event', compare: () => (a, b) => (PROCESS_TYPES.indexOf(a.step_type) - PROCESS_TYPES.indexOf(b.step_type)) || dueCompare(a, b) },
-  name: { label: 'Opportunity', compare: () => (a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: 'base' }) || dueCompare(a, b) },
+  event: { label: 'Staffing event', of: (r) => PROCESS_TYPES.indexOf(r.step_type) },
+  requested: { label: 'Requested date', of: (r) => r.requested_date || null },
+  category: { label: 'Category', of: (r) => (r.stage ? `${stageRank(r.stage)} ${r.stage.toLowerCase()}` : null) },
+  critical: { label: 'How critical', of: (r) => CRIT_RANK[r.criticality] },
+  architects: { label: 'Architects', of: (r) => (r.architects.length ? r.architects.map((u) => fullName(u).toLowerCase()).sort().join(', ') : null) },
+};
+const PRIORITY = { key: 'priority', dir: 'asc' };
+const validSort = (v) => (v?.key === 'priority' || !!SORTS[v?.key]) && ['asc', 'desc'].includes(v.dir);
+const columnCompare = ({ key, dir }) => (a, b) => {
+  const x = SORTS[key].of(a);
+  const y = SORTS[key].of(b);
+  if (x == null || y == null) return ((x == null) - (y == null)) || dueCompare(a, b);
+  const c = typeof x === 'number' ? x - y : String(x).localeCompare(String(y));
+  return (dir === 'asc' ? c : -c) || dueCompare(a, b);
 };
 
 /**
- * SAC, Solution Architect Coordination: every open staffing event on a pipeline ticket (RFI responses, white papers, gate
+ * SSAC, Staffing & Solution Architect Coordination: every open staffing event on a pipeline ticket (RFI responses, white papers, gate
  * reviews, SOO, SOW, ROM, proposals) as one list to work down. Tickets join when staffed: from the ticket pane's Staff
  * Ticket, a drop on a board bucket, or a process tag. Each person drags their own tickets into order on My tickets; team
- * leads and admins order the master list on All tickets. A click on a row opens that event's blocks of work. Notes are
+ * leads and admins order the master list on All tickets. A click on a column heading sorts by that column instead (a third
+ * click, or one on #, goes back to the priority order). A click on a row opens that event's blocks of work. Notes are
  * written and edited in the row (each one is a note on the ticket), and the ticket's owner can remove an event outright.
  */
 export default function SolutionArchitectCoordination() {
   const { user } = useAuth();
   const [rows, setRows] = useState(null);
   const [canRankMaster, setCanRankMaster] = useState(false);
-  const [canApproveForSa, setCanApproveForSa] = useState(false); // an admin or a BD team lead: approves a Technical Fit with no architect named
   const [error, setError] = useState('');
   const [open, setOpen] = useState(null); // { ticket_id, id } of the event whose pane is open, or { ticket_id, staff } to staff a ticket
-  const [showDone, setShowDone] = useStored('sac.done', false, { valid: (v) => typeof v === 'boolean' });
   const [architects, setArchitects] = useState([]); // the solution architects who can be staffed
-  const take = (d) => { setRows(d.rows); setCanRankMaster(!!d.can_rank_master); if ('can_approve_for_sa' in d) setCanApproveForSa(!!d.can_approve_for_sa); setArchitects(d.architects || []); };
-  const load = () => api.get(`/sac${showDone ? '?done=1' : ''}`).then(take).catch((e) => setError(e.message));
-  useEffect(() => { setRows(null); load(); }, [showDone]); // eslint-disable-line react-hooks/exhaustive-deps
+  const take = (d) => { setRows(d.rows); setCanRankMaster(!!d.can_rank_master); setArchitects(d.architects || []); };
+  const load = () => api.get('/sac').then(take).catch((e) => setError(e.message));
+  useEffect(() => { load(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   // A request written in a row is the Request block of that event's form: the list reloads, and a pane open on the same
   // ticket is opened afresh so its form shows what was just written.
   const [formVersion, setFormVersion] = useState(0);
@@ -65,21 +75,22 @@ export default function SolutionArchitectCoordination() {
   const filter = useOwnerTerritoryFilter('sac'); // account owners and territories, as on the board
   const [tags, setTags] = useStoredTags('sac');
   const [q, setQ] = useStored('sac.q', '', { valid: (v) => typeof v === 'string' });
-  const [type, setType] = useStored('sac.type', '', { valid: (v) => PROCESS_TYPES.includes(v) });
-  const nameOf = useTagName();
-  const [sort, setSort] = useStored('sac.sort', 'priority', { valid: (v) => !!SORTS[v], legacy: 'kit.sac.sort' });
+  const [excluded, setExcluded] = useStoredTags('sac', 'notTags'); // tags to leave out
+  const [sort, setSort] = useStored('sac.order', PRIORITY, { valid: validSort });
+  const byPriority = sort.key === 'priority';
+  // A heading sorts by its column, soonest or first on top; again reverses it; a third click goes back to the priority order.
+  const sortOn = (key) => setSort(sort.key !== key ? { key, dir: 'asc' } : sort.dir === 'asc' ? { key, dir: 'desc' } : PRIORITY);
 
   const shown = useMemo(() => {
     const words = q.trim().toLowerCase();
     return (rows || []).filter((r) => scope === 'all' || r.mine)
-      .filter((r) => filter.passes(r.owner?.id, r.territory?.id)).filter(byTags(tags))
-      .filter((r) => !type || r.step_type === type)
+      .filter((r) => filter.passes(r.owner?.id, r.territory?.id)).filter(byTags(tags)).filter(withoutTags(excluded))
       .filter((r) => !words || `${r.title} ${r.organization || ''} ${r.step_type} ${r.request}`.toLowerCase().includes(words))
-      .sort(SORTS[sort].compare(scope));
-  }, [rows, scope, filter.value, tags, type, q, sort]); // eslint-disable-line react-hooks/exhaustive-deps
+      .sort(byPriority ? priorityCompare(scope) : columnCompare(sort));
+  }, [rows, scope, filter.value, tags, excluded, q, sort]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Dragging rows sets the order: on My tickets, your own; on All tickets, the master list (team leads and admins only).
-  const canDrag = !showDone && sort === 'priority' && (scope === 'mine' || canRankMaster);
+  const canDrag = byPriority && (scope === 'mine' || canRankMaster);
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 4 } }), useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }));
   const onDragEnd = ({ active, over }) => {
     if (!over || active.id === over.id) return;
@@ -95,35 +106,25 @@ export default function SolutionArchitectCoordination() {
     api.put('/sac/rank', { list: scope === 'mine' ? 'mine' : 'master', ids }).then(take).catch((e) => { setError(e.message); load(); });
   };
 
-  const late = shown.filter((r) => r.due_date && r.due_date < today()).length;
   const critical = shown.filter((r) => r.criticality === 'critical').length;
 
   return (
     <div className="flex h-full flex-col">
-      <PipelineHeader title="Solution Architect Coordination" subtitle="Every staffed pursuit: RFI responses, white papers, gate reviews, SOO, SOW, ROM and proposals. Click a row to write or respond."
+      <PipelineHeader title="Staffing & Solution Architect Coordination" subtitle="Every staffed pursuit: RFI responses, white papers, gate reviews, SOO, SOW, ROM and proposals. Click a row to write or respond."
         scope={scope} onScope={setScope}
         add={<AddExistingButton title="Staff a ticket" onPick={(t) => setOpen({ ticket_id: t.id, staff: true })} />}
         search={{ value: q, onChange: setQ }}
-        filter={{ options: filter.options, value: filter.value, onChange: filter.setValue }} tags={tags} onTags={setTags}
-        sort={{ options: Object.entries(SORTS).map(([k, o]) => [k, o.label]), value: sort, onChange: setSort }}
+        filter={{ options: filter.options, value: filter.value, onChange: filter.setValue }} tags={tags} onTags={setTags} excluded={excluded} onExcluded={setExcluded}
         extra={<>
-          <select className="input h-[38px] w-48 py-0" aria-label="Show one staffing event" value={type} onChange={(e) => setType(e.target.value)}>
-            <option value="">Every staffing event</option>
-            {PROCESS_TYPES.map((t) => <option key={t} value={t}>{t} ({nameOf(milestoneOf(t).tag)})</option>)}
-          </select>
-          <label className="flex items-center gap-1.5 text-sm text-slate-600">
-            <input type="checkbox" checked={showDone} onChange={(e) => setShowDone(e.target.checked)} /> Show done instead
-          </label>
-          {rows && !showDone && (
+          {rows && (
             <span className="text-sm text-slate-500">
-              {shown.length} open{critical > 0 && <> · <span className="font-medium text-red-700">{critical} critical</span></>}{late > 0 && <> · <span className="font-medium text-red-700">{late} past due</span></>}
+              {shown.length} open{critical > 0 && <> · <span className="font-medium text-red-700">{critical} critical</span></>}
             </span>
           )}
           {error && <span className="rounded-md bg-red-50 px-3 py-1.5 text-sm text-red-700">{error}</span>}
         </>}>
         <p className="text-xs text-slate-400">
-          {showDone ? 'Done staffing events. Reopen one to put it back on the list.'
-            : sort !== 'priority' ? 'Sorted by ' + SORTS[sort].label.toLowerCase() + '. Switch to Priority order to drag rows into order.'
+          {!byPriority ? `Sorted by ${SORTS[sort.key].label.toLowerCase()}. Click # to go back to the priority order and drag rows into order.`
             : scope === 'mine' ? 'Your tickets in your own order: drag a row by its handle to set what matters most.'
             : canRankMaster ? 'The master list: as a team lead, drag a row by its handle to set the order everyone sees.'
             : 'The master list, in the order team leads set. Switch to My tickets to order your own.'}
@@ -133,35 +134,36 @@ export default function SolutionArchitectCoordination() {
       <div className="min-h-0 flex-1 overflow-auto bg-slate-50 p-6">
         <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
           <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
-            <table className="w-full min-w-[123rem] table-fixed text-left text-sm">
+            <table className="w-full min-w-[114rem] table-fixed text-left text-sm">
               <thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold tracking-wide text-slate-500 uppercase">
                 <tr>
-                  <th className="w-12 py-2.5 pl-3">#</th>
+                  <th className="w-12 py-2.5 pl-3" aria-sort={byPriority ? 'ascending' : undefined}>
+                    <button type="button" onClick={() => setSort(PRIORITY)} title="Priority order" aria-label="Sort by priority order" className={`hover:text-slate-800 ${byPriority ? 'text-slate-800' : ''}`}>#</button>
+                  </th>
                   <th className="w-[16%] px-3 py-2.5">Opportunity</th>
-                  <th className="w-44 px-3 py-2.5">Staffing event</th>
-                  <th className="w-36 px-3 py-2.5">Due date</th>
-                  <th className="w-36 px-3 py-2.5" title="When the work is asked for by: the due date unless it’s been given a date of its own">Requested date</th>
-                  <th className="w-36 px-3 py-2.5">Category</th>
-                  <th className="w-44 px-3 py-2.5">How critical</th>
-                  <th className="w-32 px-3 py-2.5">Architects</th>
+                  <SortTh k="event" sort={sort} onSort={sortOn} className="w-44">Staffing event</SortTh>
+                  <SortTh k="requested" sort={sort} onSort={sortOn} className="w-36" hint="When the work is asked for by: the due date unless it’s been given a date of its own.">Requested date</SortTh>
+                  <SortTh k="category" sort={sort} onSort={sortOn} className="w-36">Category</SortTh>
+                  <SortTh k="critical" sort={sort} onSort={sortOn} className="w-44">How critical</SortTh>
+                  <SortTh k="architects" sort={sort} onSort={sortOn} className="w-32">Architects</SortTh>
                   {/* Request and SA Notes have no set width, so they share what the other columns leave, equally. */}
                   <th className="px-3 py-2.5">Request</th>
                   <th className="px-3 py-2.5">SA Notes</th>
-                  <th className="w-40 px-3 py-2.5">SA Response</th>
+                  <th className="w-40 px-3 py-2.5">Approvals</th>
                   <th className="w-24 px-3 py-2.5" />
                 </tr>
               </thead>
               <SortableContext items={shown.map((r) => r.id)} strategy={verticalListSortingStrategy}>
                 <tbody className="divide-y divide-slate-100">
-                  {rows === null && <tr><td colSpan={12} className="px-4 py-8 text-center text-slate-400">Loading…</td></tr>}
+                  {rows === null && <tr><td colSpan={11} className="px-4 py-8 text-center text-slate-400">Loading…</td></tr>}
                   {rows?.length === 0 && (
-                    <tr><td colSpan={12} className="px-4 py-8 text-center text-slate-400">
-                      {showDone ? 'Nothing is done yet.' : 'Nothing is staffed yet. Use Staff Ticket in a pipeline ticket, drag a ticket onto a bucket on the board, or give it a process tag.'}
+                    <tr><td colSpan={11} className="px-4 py-8 text-center text-slate-400">
+                      Nothing is staffed yet. Use Staff Ticket in a pipeline ticket, drag a ticket onto a bucket on the board, or give it a process tag.
                     </td></tr>
                   )}
-                  {rows?.length > 0 && !shown.length && <tr><td colSpan={12} className="px-4 py-8 text-center text-slate-400">No staffing events match.</td></tr>}
+                  {rows?.length > 0 && !shown.length && <tr><td colSpan={11} className="px-4 py-8 text-center text-slate-400">No staffing events match.</td></tr>}
                   {shown.map((r, i) => (
-                    <Row key={r.id} row={r} n={i + 1} draggable={canDrag && (scope === 'all' || r.mine)} selected={open?.id === r.id} user={user} architects={architects} canApproveForSa={canApproveForSa}
+                    <Row key={r.id} row={r} n={i + 1} draggable={canDrag && (scope === 'all' || r.mine)} selected={open?.id === r.id} user={user} architects={architects}
                       onOpen={() => setOpen({ ticket_id: r.ticket_id, id: r.id })} run={run} onRequestSaved={requestSaved} />
                   ))}
                 </tbody>
@@ -176,7 +178,20 @@ export default function SolutionArchitectCoordination() {
   );
 }
 
-function Row({ row: r, n, draggable, selected, onOpen, run, architects, onRequestSaved, canApproveForSa }) {
+/** A column heading that sorts the list by its column, with an arrow while it's the one sorted on. */
+function SortTh({ k, sort, onSort, className = '', hint = '', children }) {
+  const on = sort.key === k;
+  return (
+    <th className={`${className} px-3 py-2.5`} aria-sort={on ? (sort.dir === 'asc' ? 'ascending' : 'descending') : undefined}>
+      <button type="button" onClick={() => onSort(k)} title={`${hint ? `${hint} ` : ''}Click to sort by ${SORTS[k].label.toLowerCase()}`}
+        className={`inline-flex items-center gap-1 tracking-wide uppercase hover:text-slate-800 ${on ? 'text-slate-800' : ''}`}>
+        {children}{on && (sort.dir === 'asc' ? <ArrowUp size={12} /> : <ArrowDown size={12} />)}
+      </button>
+    </th>
+  );
+}
+
+function Row({ row: r, n, draggable, selected, onOpen, run, architects, onRequestSaved }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: r.id, disabled: !draggable });
   const def = milestoneOf(r.step_type);
   const stop = (e) => e.stopPropagation();
@@ -214,9 +229,6 @@ function Row({ row: r, n, draggable, selected, onOpen, run, architects, onReques
         <GateTag gate={r.gate} className="mt-1" />
       </td>
       <td className="px-3 py-3 whitespace-nowrap" onClick={r.can_edit && !r.completed_at ? stop : undefined}>
-        {r.completed_at ? <span className="text-xs text-emerald-700">Done {stamp(r.completed_at)}</span> : <DueCell row={r} onSave={(v) => put({ step_date: v || null })} />}
-      </td>
-      <td className="px-3 py-3 whitespace-nowrap" onClick={r.can_edit && !r.completed_at ? stop : undefined}>
         {r.completed_at ? <DueDate date={r.requested_date} done year className="text-sm" word="" none="—" /> : <DueCell row={r} field="requested_date" what="requested date" onSave={(v) => put({ requested_date: v || null })} />}
       </td>
       <td className="px-3 py-3 text-slate-700" title="The stage the ticket is in now">{r.stage || '—'}</td>
@@ -242,7 +254,7 @@ function Row({ row: r, n, draggable, selected, onOpen, run, architects, onReques
         </div>
       </td>
       {/* The Solution Architect Response, as in the event's form: notes, links and documents, then (on a review that needs
-          approval) approve / deny / need more info. */}
+          approval) the SA Accept box: anyone ticks it, once a solution architect is named on the event. */}
       <td className="px-3 py-3" onClick={stop}>
         <div className="space-y-1.5">
           {r.completed_at
@@ -256,10 +268,10 @@ function Row({ row: r, n, draggable, selected, onOpen, run, architects, onReques
       <td className="px-3 py-3" onClick={stop}>
         {needsApproval(r.step_type) ? (
           <SaChecks className="space-y-1" value={r.sa_response} disabled={!!r.completed_at} about={`${r.step_type} for ${r.title}`}
-            blocked={def.qualifies && !r.architects.length && !canApproveForSa ? { approve: NEEDS_ARCHITECT } : {}}
+            blocked={!r.architects.length ? { approve: NEEDS_ARCHITECT } : {}}
             onChange={(v) => saved(api.put(`/tickets/process/${r.id}`, { sa_response: v })).catch((e) => alert(e.message))} />
-        ) : <span className="text-xs text-slate-400" title="Only gate reviews and estimates are approved or denied">No approval needed</span>}
-        {def.qualifies && r.sa_response === 'approve' && <SaApprovedNote className="mt-1 whitespace-normal" by={r.sa_response_by} architects={r.architects} />}
+        ) : <span className="text-xs text-slate-400" title="Only gate reviews and estimates are approved">No approval needed</span>}
+        {needsApproval(r.step_type) && r.sa_response === 'approve' && <SaApprovedNote className="mt-1 whitespace-normal" by={r.sa_response_by} architects={r.architects} />}
       </td>
       <td className="px-3 py-3 text-right" onClick={stop}>
         <div className="flex flex-col items-end gap-1.5">

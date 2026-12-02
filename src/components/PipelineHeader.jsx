@@ -40,16 +40,21 @@ const SCOPES = ['mine', 'all'];
 export const useStoredScope = (page, legacy) => useStored(`${page}.scope`, 'all', { valid: (v) => SCOPES.includes(v), legacy });
 
 /**
- * The header every BD Pipeline page (Pipeline, Process, C2C, SAC) shares, so they look and work alike:
+ * The header every BD Pipeline page (Pipeline, Process, C2C, SSAC) shares, so they look and work alike:
  *   top right, always: My tickets / All tickets, the view toggle and Settings;
- *   under the title, left to right: add a ticket, search, the account owner / territory filter, the tag filter, sort,
- *     then anything the page adds (`extra`);
+ *   under the title, left to right: add a ticket, search, the account owner / territory filter, the tag filter (and,
+ *     where the page takes `onExcluded`, a filter-out-by-tag box: a tag picked in one box leaves the other), sort, then
+ *     anything the page adds (`extra`);
  *   below that: the pipelines (`tabs`, on the board), with the owners, territories and tags picked shown to their right.
  * `onSettings` opens the board's settings in place; elsewhere Settings goes to the board with them open.
  */
-export default function PipelineHeader({ title, subtitle, scope, onScope, onSettings, add, search, filter, tags, onTags, sort, extra, tabs, children }) {
+export default function PipelineHeader({ title, subtitle, scope, onScope, onSettings, add, search, filter, tags, onTags, excluded, onExcluded, sort, extra, tabs, children }) {
   const picked = filter ? filter.options.filter((o) => filter.value.includes(o.value)) : [];
-  const chips = picked.length > 0 || tags?.length > 0;
+  const chips = picked.length > 0 || tags?.length > 0 || excluded?.length > 0;
+  // A tag is filtered for or filtered out, never both: picking it in one box takes it out of the other.
+  const drop = (from, set, now) => { const rest = (from || []).filter((t) => !now.includes(t)); if (set && rest.length !== (from || []).length) set(rest); };
+  const pickTags = (now) => { onTags(now); drop(excluded, onExcluded, now); };
+  const pickExcluded = (now) => { onExcluded(now); drop(tags, onTags, now); };
   return (
     <div className="space-y-3 border-b border-slate-200 bg-white px-8 pt-8 pb-4 print:hidden">
       {/* The controls line up with the title, wherever a long subtitle wraps to. */}
@@ -88,7 +93,8 @@ export default function PipelineHeader({ title, subtitle, scope, onScope, onSett
             <MultiSelect compact hideChips options={filter.options} value={filter.value} onChange={filter.onChange} placeholder="Filter by acct owner / territory…" />
           </div>
         )}
-        {onTags && <TagFilter hideChips value={tags} onChange={onTags} className="w-44" />}
+        {onTags && <TagFilter hideChips value={tags} onChange={onExcluded ? pickTags : onTags} className="w-44" />}
+        {onExcluded && <TagFilter out hideChips value={excluded} onChange={pickExcluded} className="w-44" />}
         {sort && (
           <div className="flex items-center gap-1">
             <select className="input h-[38px] w-40 py-0" aria-label="Sort" value={sort.value} onChange={(e) => sort.onChange(e.target.value)}>
@@ -117,7 +123,13 @@ export default function PipelineHeader({ title, subtitle, scope, onScope, onSett
                 </span>
               ))}
               {tags?.map((t) => <FilterTagChip key={t} tag={t} onRemove={() => onTags(tags.filter((x) => x !== t))} />)}
-              <button type="button" className="text-xs text-slate-500 hover:text-slate-800 hover:underline" onClick={() => { filter?.onChange([]); onTags?.([]); }}>Clear</button>
+              {excluded?.length > 0 && (
+                <span className="flex flex-wrap items-center gap-1.5" title="Tickets with these tags are left out">
+                  <span className="text-xs font-medium text-slate-500">Not:</span>
+                  {excluded.map((t) => <FilterTagChip key={t} tag={t} onRemove={() => onExcluded(excluded.filter((x) => x !== t))} />)}
+                </span>
+              )}
+              <button type="button" className="text-xs text-slate-500 hover:text-slate-800 hover:underline" onClick={() => { filter?.onChange([]); onTags?.([]); onExcluded?.([]); }}>Clear</button>
             </div>
           )}
         </div>
@@ -134,7 +146,7 @@ export function AddButton({ title = 'New ticket', onClick, disabled = false }) {
   );
 }
 
-/** An add button that opens a search for an existing pipeline ticket, for lists tickets are added to (C2C, SAC). */
+/** An add button that opens a search for an existing pipeline ticket, for lists tickets are added to (C2C, SSAC). */
 export function AddExistingButton({ title, onPick, skip = null, refine = null }) {
   const [open, setOpen] = useState(false);
   const ref = useRef(null);
@@ -152,7 +164,7 @@ export function AddExistingButton({ title, onPick, skip = null, refine = null })
   );
 }
 
-/** Switches between the BD Pipeline's views: the board, the Process view of one ticket, Close to closing (C2C) and SAC. */
+/** Switches between the BD Pipeline's views: the board, the Process view of one ticket, Close to closing (C2C) and SSAC. */
 export function PipelineViewToggle() {
   const link = ({ isActive }) => `flex items-center rounded px-3 ${isActive ? 'bg-brand-600 text-white' : 'text-slate-600 hover:text-slate-900'}`;
   return (
@@ -160,7 +172,7 @@ export function PipelineViewToggle() {
       <NavLink to="/pipeline" end className={link}>Pipeline</NavLink>
       <NavLink to="/pipeline/process" className={link}>Process</NavLink>
       <NavLink to="/pipeline/c2c" className={link} title="Close to closing">C2C</NavLink>
-      <NavLink to="/pipeline/sac" className={link} title="Solution Architect Coordination">SAC</NavLink>
+      <NavLink to="/pipeline/sac" className={link} title="Staffing & Solution Architect Coordination">SSAC</NavLink>
     </nav>
   );
 }

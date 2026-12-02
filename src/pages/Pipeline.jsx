@@ -166,7 +166,7 @@ export default function Pipeline() {
     try {
       const d = await api.post('/sac', { ticket_id: t.id, step_type: type });
       setTickets((xs) => xs.map((x) => (x.id === t.id ? { ...x, labels: d.labels } : x)));
-      setStaffed(d.created ? `“${t.opportunity_title}” is staffed for ${type}: tagged and on the SAC list.` : `“${t.opportunity_title}” already has an open ${type} on the SAC list.`);
+      setStaffed(d.created ? `“${t.opportunity_title}” is staffed for ${type}: tagged and on the SSAC list.` : `“${t.opportunity_title}” already has an open ${type} on the SSAC list.`);
     } catch (e) {
       setError(`Couldn’t staff “${t.opportunity_title}”: ${e.message}`);
     }
@@ -224,7 +224,7 @@ export default function Pipeline() {
         onDragStart={({ active }) => { setDragId(active.id); setStaffed(''); }} onDragEnd={onDragEnd} onDragCancel={() => setDragId(null)}>
       <div className="relative">
         {dragging && <BucketBar ticket={dragging} stage={reportStage(dragging)} />}
-        <PipelineHeader title="BD Pipeline" subtitle="Pipeline tickets by stage. Drag a ticket to move it, or onto a staffing bucket in the header to send it to SAC."
+        <PipelineHeader title="BD Pipeline" subtitle="Pipeline tickets by stage. Drag a ticket to move it, or onto a staffing bucket in the header to send it to SSAC."
           scope={scope} onScope={setScope} onSettings={() => setSettingsOpen(true)}
           add={<AddButton onClick={() => setCreating(true)} disabled={!!meta.data?.pipelineTicketsClosed} title={meta.data?.pipelineTicketsClosed ? PIPELINE_CLOSED_HINT : 'New ticket'} />}
           search={{ value: q, onChange: setQ }}
@@ -235,7 +235,7 @@ export default function Pipeline() {
             {error && <span className="rounded-md bg-red-50 px-3 py-1.5 text-sm text-red-700">{error}</span>}
             {staffed && (
               <span className="flex items-center gap-2 rounded-md bg-emerald-50 px-3 py-1.5 text-sm text-emerald-800">
-                <UserPlus size={14} /> {staffed} <Link to="/pipeline/sac" className="font-semibold underline">Open SAC</Link>
+                <UserPlus size={14} /> {staffed} <Link to="/pipeline/sac" className="font-semibold underline">Open SSAC</Link>
                 <button type="button" onClick={() => setStaffed('')} aria-label="Dismiss" className="rounded p-0.5 hover:bg-emerald-100"><X size={13} /></button>
               </span>
             )}
@@ -282,14 +282,14 @@ export default function Pipeline() {
 
 /**
  * Over the header while a ticket is dragged: one bucket per staffing event its stage can be staffed for. A drop on one
- * leaves the ticket in its stage, makes the staffing event, tags the ticket and puts it on the SAC list.
+ * leaves the ticket in its stage, makes the staffing event, tags the ticket and puts it on the SSAC list.
  */
 function BucketBar({ ticket, stage }) {
   const buckets = bucketsFor(stage);
   return (
     <div className="absolute inset-0 z-20 flex flex-col justify-center gap-2 bg-white/95 px-8 py-3 backdrop-blur-sm">
       <p className="text-xs font-semibold tracking-wide text-slate-500 uppercase">
-        Staff “{ticket.opportunity_title}” · drop on an event to tag it and send it to SAC, or on a stage below to move it
+        Staff “{ticket.opportunity_title}” · drop on an event to tag it and send it to SSAC, or on a stage below to move it
       </p>
       <div className="flex min-h-0 flex-1 gap-2">
         {buckets.map((b) => <Bucket key={b.type} event={b} />)}

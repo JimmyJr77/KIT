@@ -173,7 +173,7 @@ export function AutoTags({ unq, qualified, marketing, off = [] }) {
 }
 
 /**
- * A row of tags, for ticket cards. With `card` (pipeline cards, and the SAC and Close to closing lists), tags the viewer has
+ * A row of tags, for ticket cards. With `card` (pipeline cards, and the SSAC and Close to closing lists), tags the viewer has
  * turned off for cards are left out.
  * `unq`, `qualified` and `marketing` lead the row with the tags KIT works out (the auto-tags), left out the same way.
  */
@@ -306,24 +306,29 @@ export function TicketLabels({ ticket, onChanged, readOnly = false }) {
 export const byTags = (selected) => (t) => !selected.length
   || (t.labels || []).some((l) => selected.some((s) => s.toLowerCase() === String(l).toLowerCase()))
   || selected.some((s) => s.startsWith('::') && hasAutoTag(t, s));
+/** The other way round: leaves out the tickets carrying any of the tags picked to filter out. */
+export const withoutTags = (excluded) => { const has = byTags(excluded); return (t) => !excluded.length || !has(t); };
 
 /** A page's tag filter, kept for that page (see lib/stored.js); a tag that's been renamed or deleted drops out of it. */
-export function useStoredTags(page) {
+export function useStoredTags(page, setting = 'tags') {
   const labels = useLabels();
-  const [tags, setTags] = useStored(`${page}.tags`, [], { valid: (v) => Array.isArray(v) && v.every((x) => typeof x === 'string') });
+  const [tags, setTags] = useStored(`${page}.${setting}`, [], { valid: (v) => Array.isArray(v) && v.every((x) => typeof x === 'string') });
   usePrune(tags, setTags, labels.length ? [...labels.map((l) => l.name), ...AUTO_TAGS.map(([key]) => key)] : null);
   return [tags, setTags];
 }
 
-/** Pick any number of tags, auto-tags included, to narrow a list of tickets to those carrying at least one of them. */
-export function TagFilter({ value, onChange, className = '', hideChips = false }) {
+/**
+ * Pick any number of tags, auto-tags included, to narrow a list of tickets to those carrying at least one of them (or,
+ * with `out`, to leave out those carrying any of them).
+ */
+export function TagFilter({ value, onChange, className = '', hideChips = false, out = false }) {
   const labels = useLabels();
   return (
     <div className={className}>
       <MultiSelect compact hideChips={hideChips}
         options={[...labels.map((l) => ({ value: l.name, label: l.name, group: categoryName(l.category), sub: l.pipedrive_id ? 'Pipedrive' : undefined })),
           ...AUTO_TAGS.map(([key, , name]) => ({ value: key, label: name, group: 'Auto-tags' }))]}
-        value={value} onChange={onChange} placeholder={labels.length ? 'Filter by tag…' : 'No tags yet'} />
+        value={value} onChange={onChange} placeholder={labels.length ? (out ? 'Filter out by tag…' : 'Filter by tag…') : 'No tags yet'} />
     </div>
   );
 }
@@ -344,7 +349,7 @@ export function CardTagSettings() {
   return (
     <div className="space-y-4">
       <p className="rounded-lg bg-slate-50 p-3 text-xs leading-snug text-slate-600">
-        Untick a tag to keep it off the cards on the board and the SAC and Close to closing lists. It stays on the ticket: you still see it when you open one, and the tag filter still finds it.
+        Untick a tag to keep it off the cards on the board and the SSAC and Close to closing lists. It stays on the ticket: you still see it when you open one, and the tag filter still finds it.
         This is your own view, kept in this browser.
       </p>
       {/* Auto-tags: the ones KIT puts on itself. Hidden like any other; they are never tags in Pipedrive. */}

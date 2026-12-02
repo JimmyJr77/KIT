@@ -1108,7 +1108,7 @@ addColumn('users', 'developer', 'INTEGER NOT NULL DEFAULT 0');
 addColumn('ticket_contacts', 'is_primary', 'INTEGER NOT NULL DEFAULT 0'); // the deal's main contact person
 addColumn('contacts', 'pipedrive_id', 'INTEGER');
 addColumn('ticket_comments', 'pinned', 'INTEGER NOT NULL DEFAULT 0'); // kind 'note' is a Pipedrive note; notes can be pinned
-// A note written from the SAC list is about one staffing event; it's still an ordinary note on the ticket (and goes to Pipedrive as one).
+// A note written from the SSAC list is about one staffing event; it's still an ordinary note on the ticket (and goes to Pipedrive as one).
 addColumn('ticket_comments', 'process_step_id', 'INTEGER REFERENCES ticket_process_steps(id) ON DELETE SET NULL');
 addColumn('ticket_comments', 'pipedrive_id', 'INTEGER');
 // Pipedrive activities are tasks with a type (call, meeting, task, deadline, email, lunch), a due date and an assignee.
@@ -2069,10 +2069,10 @@ db.exec(`CREATE TABLE IF NOT EXISTS user_actions (
 );
 CREATE INDEX IF NOT EXISTS user_actions_user ON user_actions (user_id, created_at);`);
 addColumn('meetings', 'objectives', 'TEXT'); // what we want out of the meeting
-// ---- Staffing events (ticket_process_steps, once called milestones) and the SAC list (Solution Architect Coordination).
+// ---- Staffing events (ticket_process_steps, once called milestones) and the SSAC list (Staffing & Solution Architect Coordination).
 // step_date is the event's due date. criticality: critical | moderate | queued | available. fields: JSON of the event's blocks
 // of work as text, keyed as in src/lib/process.js (documents for a block are ticket_files with process_field set).
-// completed_at marks it done, which takes it off the SAC list. sac_rank is its place on the master SAC list, set by team
+// completed_at marks it done, which takes it off the SSAC list. sac_rank is its place on the master SSAC list, set by team
 // leads; sac_ranks holds each person's own order of the events on their tickets.
 {
   const firstTime = !db.prepare('PRAGMA table_info(ticket_process_steps)').all().some((c) => c.name === 'completed_at');
@@ -2093,7 +2093,7 @@ addColumn('meetings', 'objectives', 'TEXT'); // what we want out of the meeting
   addColumn('ticket_process_steps', 'qualification', 'TEXT');
   // An Initial Gate Review's decision is worked out from its answers; gate_override ('approved' or 'denied') is a BD lead's or
   // Exec Ldr's hand on it, and gate_override_by who set it.
-  // draft: an Initial Gate Review still being filled in. It isn't on the SAC list and the ticket isn't tagged for it until
+  // draft: an Initial Gate Review still being filled in. It isn't on the SSAC list and the ticket isn't tagged for it until
   // it's submitted.
   addColumn('ticket_process_steps', 'draft', 'INTEGER NOT NULL DEFAULT 0');
   addColumn('ticket_process_steps', 'gate_override', 'TEXT');
@@ -2102,7 +2102,7 @@ addColumn('meetings', 'objectives', 'TEXT'); // what we want out of the meeting
   // When the work is asked for by. NULL follows the due date (step_date); set, it's a date of its own that moving the due date leaves alone.
   addColumn('ticket_process_steps', 'requested_date', 'TEXT');
   // Milestones recorded before were a record of what had happened: those dated before today (or undated) count as done, so
-  // only ones still ahead join the SAC list.
+  // only ones still ahead join the SSAC list.
   if (firstTime) db.exec(`UPDATE ticket_process_steps SET completed_at = created_at WHERE step_date IS NULL OR step_date < date('now')`);
   db.exec(`UPDATE ticket_process_steps SET step_type = 'Statement of Work' WHERE step_type = 'SOW';
     UPDATE ticket_process_steps SET step_type = 'Rough Order of Magnitude' WHERE step_type = 'ROM';

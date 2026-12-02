@@ -21,7 +21,7 @@ import { termFromFields, withTerm } from '../compensation.js';
 import { linkProposalDate, dealDate, setDealDate, PROPOSAL, RFP_RELEASE } from '../dealDates.js';
 import { PROCESS_TYPES, DECISIONS, SA_RESPONSES, SHARED_FIELDS, cleanReviews, cleanFields, cleanQualification, GATE_OVERRIDES, gateRuleText, QUALIFICATION, milestoneOf, needsApproval } from '../../src/lib/process.js';
 import { listObstacles, strategyText } from '../strategy.js';
-import { addStaffingEvent, queueFromTags, isCriticality, settleTag, staffFromTags, gateFlagger, gateOut, mayOverrideGate, ensureGateDraft, gateRule, saveGateRule, mayEditGateRule, mayApproveForSa } from '../staffing.js';
+import { addStaffingEvent, queueFromTags, isCriticality, settleTag, staffFromTags, gateFlagger, gateOut, mayOverrideGate, ensureGateDraft, gateRule, saveGateRule, mayEditGateRule } from '../staffing.js';
 import { NEXT_STEP_SQL } from '../activities.js';
 import { canEditTicket, ownerOnlyMessage } from '../../src/lib/ticketAccess.js';
 import { focusTickets } from '../focus.js';
@@ -55,7 +55,7 @@ export const commentOut = (m) => ({
   id: m.id, ticket_id: m.ticket_id, ticket_title: m.ticket_title, card_id: m.card_id, card_title: m.card_title, parent_id: m.parent_id,
   kind: m.kind, body: m.body, pinned: !!m.pinned, created_at: m.created_at, updated_at: m.updated_at ?? null, author: author(m), synced: !!m.pipedrive_id,
   target_type: m.target_type ?? null, target_id: m.target_id ?? null,
-  step: m.process_step_type ? { id: m.process_step_id, type: m.process_step_type } : null, // the staffing event a SAC note is about
+  step: m.process_step_type ? { id: m.process_step_id, type: m.process_step_type } : null, // the staffing event a SSAC note is about
   reply_count: m.reply_count ?? 0, last_reply_at: m.last_reply_at ?? null,
   card_assignee_ids: m.card_assignee_ids ? String(m.card_assignee_ids).split(',').map(Number) : [],
 });
@@ -812,7 +812,7 @@ r.post('/:id/comments', (req, res) => {
   } else if (cardId && !db.prepare('SELECT 1 FROM priority_cards WHERE id = ? AND ticket_id = ?').get(cardId, t.id)) {
     return res.status(400).json({ error: 'That priority is not on this ticket' });
   }
-  // A note from the SAC list names the staffing event it's about (process_step_id).
+  // A note from the SSAC list names the staffing event it's about (process_step_id).
   let stepId = null;
   if (b.process_step_id && kind === 'note') {
     stepId = db.prepare('SELECT id FROM ticket_process_steps WHERE id = ? AND ticket_id = ?').get(Number(b.process_step_id) || 0, t.id)?.id;
@@ -876,7 +876,7 @@ r.delete('/comments/:id', (req, res) => {
 });
 
 // ---- Staffing events (once milestones): RFI responses, white papers, gate reviews, SOO, SOW, ROM and proposals, each with
-// its due date, criticality, blocks of work (text or documents), reviews, notes and documents. Every open one is on the SAC list.
+// its due date, criticality, blocks of work (text or documents), reviews, notes and documents. Every open one is on the SSAC list.
 
 const fileOut = (f) => ({ id: f.id, name: f.original_name, size: f.size, mime_type: f.mime_type, created_at: f.created_at, field: f.process_field ?? null, url: f.url ?? null,
   uploaded_by: f.first_name ? { id: f.uploaded_by, first_name: f.first_name, last_name: f.last_name } : null });
@@ -913,16 +913,16 @@ export function listProcess(ticketId) {
 
 r.get('/:id/process', (req, res) => {
   if (!ticketRow(req.params.id)) return res.status(404).json({ error: 'Ticket not found' });
-  res.json({ steps: listProcess(req.params.id), types: PROCESS_TYPES, gate_rule: gateRuleText(gateRule()), can_approve_for_sa: mayApproveForSa(req.user) });
+  res.json({ steps: listProcess(req.params.id), types: PROCESS_TYPES, gate_rule: gateRuleText(gateRule()) });
 });
 
-/** Body: { step_type, step_date? (the due date), criticality? }. Staffs the ticket: the event is made, the ticket tagged for it, and it joins the SAC list. */
+/** Body: { step_type, step_date? (the due date), criticality? }. Staffs the ticket: the event is made, the ticket tagged for it, and it joins the SSAC list. */
 r.post('/:id/process', ownerOnly(), (req, res) => {
   const t = ticketRow(req.params.id);
   if (!t) return res.status(404).json({ error: 'Ticket not found' });
   const type = String(req.body?.step_type || '');
   if (!PROCESS_TYPES.includes(type)) return res.status(400).json({ error: 'Choose a staffing event' });
-  // An Initial Gate Review starts as a form to fill in: it reaches the SAC list, and tags the ticket, when it's submitted.
+  // An Initial Gate Review starts as a form to fill in: it reaches the SSAC list, and tags the ticket, when it's submitted.
   const { id } = addStaffingEvent(req.user, t.id, type, { dueDate: isoDate(req.body?.step_date), criticality: req.body?.criticality, draft: !!milestoneOf(type).qualifies });
   res.json({ id, steps: listProcess(t.id), labels: json.parse(ticketRow(t.id).labels, []) });
 });
@@ -935,10 +935,10 @@ const OWNER_KEYS = ['step_type', 'step_date', 'requested_date', 'criticality', '
  * follows the due date), rfp_release_date (a Proposal's: the deal's RFP Release Date), criticality, decision (Proceed, Revise, No-Bid or none), reviews, notes,
  * sa_notes and sa_response (the Solution Architect Response: approve, deny, more_info or none), pricing, fields ({ key: text }),
  * qualification (an Initial Gate Review's checklist: { key: 'yes' | 'no' | 1-5 }), submit (sends a draft Initial Gate Review
- * to the SAC list), recall (takes a submitted one back off it, a draft again) and done. Anyone can write the work (fields, reviews, notes, the response, pricing) and mark it done, so
- * solution architects answer from the SAC list; the rest is the ticket owner's or an admin's. Marking it done takes its
- * process tag off the ticket (and the event off the SAC list); reopening it puts the tag back. Nothing but done closes an event:
- * an approved or denied review keeps its place on the SAC list, and its tag, until then. `architects` (user ids) sets
+ * to the SSAC list), recall (takes a submitted one back off it, a draft again) and done. Anyone can write the work (fields, reviews, notes, the response, pricing) and mark it done, so
+ * solution architects answer from the SSAC list; the rest is the ticket owner's or an admin's. Marking it done takes its
+ * process tag off the ticket (and the event off the SSAC list); reopening it puts the tag back. Nothing but done closes an event:
+ * an approved or denied review keeps its place on the SSAC list, and its tag, until then. `architects` (user ids) sets
  * who's staffed to it, the people under Solution Architect & Technical, leaving the rest of the reviews alone.
  */
 r.put('/process/:pid', (req, res) => {
@@ -955,7 +955,7 @@ r.put('/process/:pid', (req, res) => {
   }
   if (b.step_type !== undefined && b.step_type !== p.step_type && !PROCESS_TYPES.includes(b.step_type)) return res.status(400).json({ error: 'Choose a staffing event' });
   if (b.decision !== undefined && b.decision && !DECISIONS.includes(b.decision)) return res.status(400).json({ error: 'Choose a decision' });
-  if (b.sa_response !== undefined && b.sa_response && !SA_RESPONSES.some((x) => x.key === b.sa_response)) return res.status(400).json({ error: 'Choose approve, deny or need more info' });
+  if (b.sa_response !== undefined && b.sa_response && !SA_RESPONSES.some((x) => x.key === b.sa_response)) return res.status(400).json({ error: 'An event is accepted by the solution architect, or not yet' });
   // The Initial Gate's decision is worked out from the answers; only a BD lead or an Exec Ldr sets it by hand ('' hands it back).
   const overriding = b.gate_override !== undefined && String(b.gate_override || '') !== String(p.gate_override || '');
   if (overriding) {
@@ -969,7 +969,7 @@ r.put('/process/:pid', (req, res) => {
     b.reviews = { ...reviews, technical: { ...reviews.technical, people: b.architects } };
   }
   let done = b.done === undefined ? !!p.completed_at : !!b.done;
-  // An Initial Gate Review is a draft until it's submitted (`submit`), which sends it to the SAC list for the architect's
+  // An Initial Gate Review is a draft until it's submitted (`submit`), which sends it to the SSAC list for the architect's
   // approval, asked for afresh each time. Approved or denied, it stays on the list (showing its decision, with the ticket
   // still tagged) until someone marks it done, as any other event does. Reopened, it's a draft again: it has to be
   // submitted again.
@@ -982,14 +982,16 @@ r.put('/process/:pid', (req, res) => {
     if (p.completed_at && !done) draft = true;
     if (b.submit && draft) { draft = false; done = false; saResponse = null; }
     if (done) draft = false;
-    if (b.recall && !done) draft = true; // taken back from the SAC list to work on: a draft again
-    // The Technical Fit is approved on a named architect's behalf: nobody approves it with no solution architect picked,
-    // apart from an admin or a BD team lead, who can approve in the architect's place.
-    // With the last architect taken off it, an approval made on their behalf goes too.
+    if (b.recall && !done) draft = true; // taken back from the SSAC list to work on: a draft again
+  }
+  // Anyone ticks SA Accept, but always on a named architect's behalf: the solution architect picked on the event is the
+  // approving authority, so with none picked nobody accepts it. With the last architect taken off it, an acceptance made
+  // on their behalf goes too. (One made with no architect, when an admin or a BD lead could, stays until it's unticked.)
+  if (needsApproval(type) && saResponse === 'approve') {
     const hadArchitects = cleanReviews(json.parse(p.reviews, {})).technical.people.length > 0;
     const hasArchitects = cleanReviews(b.reviews !== undefined ? b.reviews : json.parse(p.reviews, {})).technical.people.length > 0;
-    if (saResponse === 'approve' && !hasArchitects && !mayApproveForSa(req.user)) {
-      if (p.sa_response !== 'approve') return res.status(400).json({ error: 'Pick the solution architect who approved the Technical Fit before approving it. Only an admin or a BD team lead approves in their place.' });
+    if (!hasArchitects) {
+      if (p.sa_response !== 'approve') return res.status(400).json({ error: 'Pick the solution architect who accepted it first: the acceptance is made on a named architect’s behalf.' });
       if (hadArchitects) saResponse = null;
     }
   }
@@ -1029,7 +1031,7 @@ r.put('/process/:pid', (req, res) => {
 });
 
 /**
- * Removes a staffing event outright (the SAC list's Remove): its work, architects and place in every order go with it, and its
+ * Removes a staffing event outright (the SSAC list's Remove): its work, architects and place in every order go with it, and its
  * process tag comes off unless another open event of its type is there. Its documents and notes stay on the ticket.
  */
 r.delete('/process/:pid', ownerOnly(ofStep), (req, res) => {
@@ -1153,7 +1155,7 @@ r.get('/:id/process-view', (req, res) => {
     pwin: ticketPwin(t), model: pwinModel(),
   };
 
-  // An Initial Gate Review joins the timeline once it's closed out: while it's being filled in or is with the SAC it isn't a milestone yet.
+  // An Initial Gate Review joins the timeline once it's closed out: while it's being filled in or is with the SSAC it isn't a milestone yet.
   const milestones = listProcess(t.id).filter((m) => m.done || !milestoneOf(m.step_type).qualifies);
   const people = {};
   milestones.forEach((m) => Object.values(m.reviews).forEach((a) => [...a.people, ...a.approved].forEach((id) => { if (!people[id]) people[id] = userRow(id); })));
@@ -1354,7 +1356,7 @@ r.put('/:id/labels', ownerOnly(), (req, res) => {
   if (!t) return res.status(404).json({ error: 'Ticket not found' });
   const labels = cleanLabels(req.body?.labels);
   db.prepare('UPDATE tickets SET labels = ?, labels_pending = ? WHERE id = ?').run(labels, t.pipedrive_id ? 1 : 0, t.id);
-  queueFromTags(req.user, t.id, t.labels, labels); // a process tag queues its staffing event, and so the SAC list
+  queueFromTags(req.user, t.id, t.labels, labels); // a process tag queues its staffing event, and so the SSAC list
   linkGoogleSolution(t.id, 'tag'); // the GOOGLE DEAL tag and the deal's Google Solution field say the same thing
   touch(t.id);
   recordTicketUpdate(req.user, t, 'Labels');

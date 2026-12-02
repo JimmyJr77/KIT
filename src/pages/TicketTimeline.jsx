@@ -37,7 +37,7 @@ const eventKey = (e) => `${e.type}-${e.activity?.id ?? e.comment?.id ?? e.file?.
  * `initialTool` opens the pane on one of its tools (strategy, process…). A pipeline ticket's Process view opens over the pane
  * and closing it returns here. `notePick` ({ shownIds, pickedIds, onPick }), from the Close to closing list, lets a comment or
  * note be picked as the one the ticket's row shows there, and outlines the one showing. `stepId` opens the Staffing events
- * pane on that event (from the SAC list). `drawerOnly` (the SAC list, and Close to closing with `initialTool`) opens with just that pane and the menu bar: the
+ * pane on that event (from the SSAC list). `drawerOnly` (the SSAC list, and Close to closing with `initialTool`) opens with just that pane and the menu bar: the
  * ticket's own pane is tucked away until the chevrons at the foot of the menu bar bring it out, and they tuck it back.
  */
 export default function TicketTimeline({ ticketId, focus, activityId, initialTool = null, stepId = null, startStaffing = false, drawerOnly = false, onClose, onChanged, notePick = null }) {
@@ -87,7 +87,7 @@ export default function TicketTimeline({ ticketId, focus, activityId, initialToo
     }
   };
   // With the ticket's pane tucked away there's nothing behind a tool: turning it off in the menu bar brings the ticket back.
-  // Closing the tool does too, except from the SAC list (which opens on the tool alone), where it closes the lot.
+  // Closing the tool does too, except from the SSAC list (which opens on the tool alone), where it closes the lot.
   const pickTool = (next) => { if (!next && mainHidden) setMainHidden(false); switchTool(next); };
   const closeTool = () => { if (mainHidden && drawerOnly) return close(); if (!leaveTool()) return; toolDirty.current = false; setMainHidden(false); switchTool(null); };
   const load = () => api.get(`/tickets/${ticketId}/timeline`).then(setData).catch((e) => setError(e.message));
@@ -188,7 +188,7 @@ export default function TicketTimeline({ ticketId, focus, activityId, initialToo
               <span className="flex items-center gap-1.5"><Workflow size={14} className="text-brand-600" /> Process steps &amp; Staffing Events</span>
               <span className="ml-auto flex flex-wrap items-center justify-end gap-1.5">
                 {canEdit && t.deal_status === 'open' && (
-                  <button type="button" className="btn px-2.5 py-1 text-xs" onClick={staffTicket} title="Staff this ticket for an RFI response, white paper, gate review, SOO, SOW, ROM or proposal: it joins the SAC list">
+                  <button type="button" className="btn px-2.5 py-1 text-xs" onClick={staffTicket} title="Staff this ticket for an RFI response, white paper, gate review, SOO, SOW, ROM or proposal: it joins the SSAC list">
                     <UserPlus size={13} /> Staff Ticket
                   </button>
                 )}

@@ -1,7 +1,7 @@
 // Staffing events on a pipeline ticket (ticket_process_steps): RFI responses, white papers, gate reviews, SOO, SOW, ROM and
-// proposals a solution architect is staffed to. Each goes with a process tag, and every open one is on the SAC list
+// proposals a solution architect is staffed to. Each goes with a process tag, and every open one is on the SSAC list
 // (but for an Initial Gate Review still in draft: it joins the list, and tags the ticket, when it's submitted)
-// (Solution Architect Coordination). Making one tags the ticket; tagging a ticket with a process tag makes one. Its tag
+// (Staffing & Solution Architect Coordination). Making one tags the ticket; tagging a ticket with a process tag makes one. Its tag
 // comes off the ticket when the event is marked done or deleted, unless another open event of that type still needs it; and
 // taking the tag off the ticket takes its open events off the list.
 import { db, json, getSetting, setSetting, tagName, tagKey } from './db.js';
@@ -57,7 +57,7 @@ const draftOf = (ticketId, type) => db.prepare('SELECT id FROM ticket_process_st
  * Make a staffing event of `type` on the ticket and tag the ticket for it. With `reuse`, an open one of that type already
  * there is used instead of a second. Unless `criticality` says otherwise it starts As Available on a ticket in Prospecting
  * (or a stage reports count as Prospecting) and Queued anywhere else. With `draft` (an Initial Gate Review being filled in) the
- * ticket isn't tagged and the event stays off the SAC list until it's submitted; staffing a ticket that has a draft
+ * ticket isn't tagged and the event stays off the SSAC list until it's submitted; staffing a ticket that has a draft
  * submits the draft. Returns { id, created }.
  */
 export function addStaffingEvent(user, ticketId, type, { dueDate = null, criticality = null, reuse = false, quiet = false, draft = false } = {}) {
@@ -102,7 +102,7 @@ function hasWork(p) {
 
 /**
  * After someone changes a ticket's tags. Each process tag newly on it queues its staffing event (and so puts the ticket on
- * the SAC list), unless one of that type is already open. Each process tag taken off takes its open events off the SAC
+ * the SSAC list), unless one of that type is already open. Each process tag taken off takes its open events off the SSAC
  * list: one nobody has put anything into is deleted, and one with work in it is marked done, so the work is kept (reopening
  * it puts the tag back).
  */
@@ -127,7 +127,7 @@ export function queueFromTags(user, ticketId, before, after) {
 /**
  * A process tag on a ticket means it's staffed, however the tag got there (from Pipedrive, or before staffing events
  * existed): every open pipeline ticket carrying one, with no open event of that type, gets the event, queued under the
- * ticket's owner, and so goes on the SAC list. With `ticketId`, only that ticket is looked at. Run before events are listed.
+ * ticket's owner, and so goes on the SSAC list. With `ticketId`, only that ticket is looked at. Run before events are listed.
  */
 export function staffFromTags(ticketId = null) {
   const tagged = db.prepare(`SELECT t.id, t.labels, t.created_by FROM tickets t
@@ -145,11 +145,6 @@ export function saveGateRule(input) {
   setSetting('gate_rule', json.str(rule));
   return rule;
 }
-/**
- * Whether this person can approve an Initial Gate Review's Technical Fit in the solution architect's place, with no
- * architect named on it: an admin or a BD team lead.
- */
-export const mayApproveForSa = (user) => mayEditGateRule(user);
 /** Whether this person can change what makes a qualified lead: an admin or a BD team lead. */
 export function mayEditGateRule(user) {
   if (!user) return false;

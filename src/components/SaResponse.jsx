@@ -2,12 +2,12 @@ import { useRef, useState } from 'react';
 import { FileText, Link2, Loader2, Upload, X } from 'lucide-react';
 import { SA_RESPONSES } from '../lib/process.js';
 
-// The pieces of a staffing event's Solution Architect Response, shared by the event's form and the SAC list: the approve /
-// deny / need more info boxes, and the links and documents attached to it. The Request (BD Notes) and the qualification
+// The pieces of a staffing event's Solution Architect Response, shared by the event's form and the SSAC list: the SA Accept
+// box, and the links and documents attached to it. The Request (BD Notes) and the qualification
 // checklist attach links and documents the same way.
 
 /**
- * Approve, Deny, Need more info: one at most. Ticking the one that's ticked clears it. `blocked` ({ [key]: why }) greys out
+ * The SA Accept box. Ticking it when it's ticked clears it. `blocked` ({ [key]: why }) greys out
  * a choice that can't be made yet and says why (it can still be unticked).
  */
 export function SaChecks({ value, onChange, disabled = false, about = '', className = '', blocked = {} }) {
@@ -27,13 +27,13 @@ export function SaChecks({ value, onChange, disabled = false, about = '', classN
   );
 }
 
-/** Why an Initial Gate Review's Technical Fit can't be approved yet: no solution architect is named on it. */
-export const NEEDS_ARCHITECT = 'Pick the solution architect who approved it first. An admin or a BD team lead can approve in their place.';
+/** Why an event can't be accepted yet: no solution architect is named on it as the approving authority. */
+export const NEEDS_ARCHITECT = 'Pick the solution architect who accepted it first: anyone can tick this, on a named architect’s behalf.';
 
 /**
- * Under an approved Technical Fit: who ticked Approve (`by`) and the solution architects named on the review, whose approval
- * it is. An architect who ticks it themselves is just "Approved by". With no architect named, it was approved in the
- * architect's place (by an admin or a BD team lead).
+ * Under an accepted event: who ticked SA Accept (`by`) and the solution architects named on it, whose approval it is. An
+ * architect who ticks it themselves is just "Approved by". With no architect named, it was approved in the architect's
+ * place, back when an admin or a BD team lead could.
  */
 export function SaApprovedNote({ by, architects, className = '' }) {
   if (!by) return null;

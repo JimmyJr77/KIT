@@ -171,14 +171,15 @@ export function cleanFields(type, input) {
   return out;
 }
 
-/** The Solution Architect Response on a staffing event: where the architect landed on the request. */
+/**
+ * The approval on a staffing event: the solution architect accepts it, or hasn't yet. (There used to be Deny and Need more
+ * info too: an event still holding one reads as not accepted.)
+ */
 export const SA_RESPONSES = [
-  { key: 'approve', label: 'Approve', tone: 'text-emerald-700' },
-  { key: 'deny', label: 'Deny', tone: 'text-red-700' },
-  { key: 'more_info', label: 'Need more info', tone: 'text-amber-700' },
+  { key: 'approve', label: 'SA Accept', tone: 'text-emerald-700' },
 ];
 /**
- * Whether a staffing event's Solution Architect Response ends in approve / deny / need more info: only the reviews where a
+ * Whether a staffing event takes the solution architect's acceptance: only the reviews where a
  * decision is taken (`gate`). An RFI response, a white paper, an SOO, an SOW or a proposal is written and answered, not approved.
  */
 export const needsApproval = (type) => !!milestoneOf(type).gate;
@@ -279,7 +280,7 @@ export function criteriaMet(qualification, rule = DEFAULT_GATE_RULE) {
 /** What a BD lead or an Exec Ldr can set an Initial Gate Review's decision to by hand, over what the answers come to. */
 export const GATE_OVERRIDES = ['approved', 'denied'];
 /**
- * Where an Initial Gate Review stands, by status: draft (being filled in, not yet submitted to the SAC), failure (submitted
+ * Where an Initial Gate Review stands, by status: draft (being filled in, not yet submitted to the SSAC), failure (submitted
  * with a criterion not met), review (submitted, criteria met, waiting on the solution architect), denied (the architect
  * denied the Technical Fit) or approved (criteria met and the architect approved).
  */
@@ -289,13 +290,13 @@ export const GATE_STATUS = {
 /**
  * An Initial Gate Review's decision, made for it each time it's saved: { status (a GATE_STATUS key), label, result
  * ('approved' | 'denied'), auto (the status the answers come to), overridden }. A hand-set gate_override wins. Null for
- * other events. `draft` is a review not yet submitted (it can still come out approved: submitting is only how the SAC is asked). `rule` is what makes a qualified lead (the saved setting).
+ * other events. `draft` is a review not yet submitted (it can still come out approved: submitting is only how the SSAC is asked). `rule` is what makes a qualified lead (the saved setting).
  */
 export function gateDecision(p = {}, rule = DEFAULT_GATE_RULE) {
   if (!milestoneOf(p.step_type).qualifies) return null;
   const overridden = GATE_OVERRIDES.includes(p.gate_override);
   // A review whose criteria are met and whose Technical Fit is approved is approved wherever it stands: filled in and
-  // approved inside the ticket, it never has to be submitted to the SAC list.
+  // approved inside the ticket, it never has to be submitted to the SSAC list.
   const approved = criteriaMet(p.qualification, rule) && (!rule.sa || p.sa_response === 'approve');
   const auto = approved ? 'approved' : p.draft ? 'draft' : !criteriaMet(p.qualification, rule) ? 'failure' : p.sa_response === 'deny' ? 'denied' : 'review';
   const status = overridden ? p.gate_override : auto;

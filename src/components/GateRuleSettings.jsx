@@ -81,7 +81,7 @@ export default function GateRuleSettings({ onSaved }) {
             <input type="checkbox" className="mt-0.5" checked={rule.sa} onChange={() => setRule((r) => ({ ...r, sa: !r.sa }))} />
             <span className="min-w-0 flex-1">
               <span className="block text-sm font-medium text-slate-800">Solution architect approves the Technical Fit</span>
-              <span className="block text-xs text-slate-500">{rule.sa ? 'A submitted review waits on the SAC list for the architect’s approval' : 'Not required: a submitted review that meets the tests is approved straight away'}</span>
+              <span className="block text-xs text-slate-500">{rule.sa ? 'A submitted review waits on the SSAC list for the architect’s approval' : 'Not required: a submitted review that meets the tests is approved straight away'}</span>
             </span>
           </label>
         </section>

@@ -254,7 +254,7 @@ export function CriticalityPill({ value, className = '' }) {
 
 /**
  * The staffing events of a pipeline ticket (RFI responses, white papers, gate reviews, SOO, SOW, ROM, proposals): what the
- * pursuit is staffed for. The ticket's owner staffs it (the event is made, the ticket tagged for it, and it joins the SAC
+ * pursuit is staffed for. The ticket's owner staffs it (the event is made, the ticket tagged for it, and it joins the SSAC
  * list) and sets the due date and how critical it is; anyone writes the work, block by block, as text or a document.
  * `openId` opens one event; `staffing` (from the pane's Staff Ticket button) puts the new-event form forward.
  */
@@ -265,14 +265,13 @@ function ProcessDrawer({ ticket, onClose, onChanged, onDirty, openId: initialOpe
   const [date, setDate] = useState('');
   const [criticality, setCriticality] = useState(() => defaultCriticality(ticket.pipeline_status)); // As Available from Prospecting
   const [openId, setOpenId] = useState(initialOpen);
-  const [canApproveForSa, setCanApproveForSa] = useState(false); // an admin or a BD team lead: approves a Technical Fit with no architect named
   const [gateRule, setGateRule] = useState(''); // what makes a qualified lead, in a sentence (set in the pipeline's settings)
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const dirty = useRef(false);
   const setDirty = (v) => { dirty.current = v; onDirty?.(v); };
   useEffect(() => {
-    api.get(`/tickets/${ticket.id}/process`).then((d) => { setSteps(d.steps); setGateRule(d.gate_rule || ''); setCanApproveForSa(!!d.can_approve_for_sa); }).catch((e) => setError(e.message));
+    api.get(`/tickets/${ticket.id}/process`).then((d) => { setSteps(d.steps); setGateRule(d.gate_rule || ''); }).catch((e) => setError(e.message));
     api.get('/users').then((d) => setUsers(d.users));
   }, [ticket.id]);
   // A Prospecting lead opens on its Initial Gate Review form, unless something else was asked for.
@@ -318,7 +317,7 @@ function ProcessDrawer({ ticket, onClose, onChanged, onDirty, openId: initialOpe
 
   return (
     <DrawerShell title="Staffing events" onClose={onClose}
-      subtitle={<><span className="block font-medium text-slate-700">{ticket.opportunity_title}</span>What this pursuit is staffed for: due dates, how critical, and the work, block by block. Open ones are on the SAC list.</>}>
+      subtitle={<><span className="block font-medium text-slate-700">{ticket.opportunity_title}</span>What this pursuit is staffed for: due dates, how critical, and the work, block by block. Open ones are on the SSAC list.</>}>
       <div className="space-y-4">
         {readOnly ? (
           <p className="rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-900 ring-1 ring-amber-200">
@@ -353,7 +352,7 @@ function ProcessDrawer({ ticket, onClose, onChanged, onDirty, openId: initialOpe
         {sorted && sorted.length > 0 && (
           <ol className="relative space-y-3 before:absolute before:top-3 before:bottom-3 before:left-[11px] before:w-px before:bg-slate-200">
             {sorted.map((s) => (
-              <ProcessStep key={s.id} step={s} open={openId === s.id} onToggle={() => toggle(s.id)} byId={byId} userOptions={userOptions} users={users} gateRule={gateRule} canApproveForSa={canApproveForSa}
+              <ProcessStep key={s.id} step={s} open={openId === s.id} onToggle={() => toggle(s.id)} byId={byId} userOptions={userOptions} users={users} gateRule={gateRule}
                 onDirty={setDirty} apply={apply}
                 onDeleted={() => { setDirty(false); setOpenId(null); }} />
             ))}
@@ -364,7 +363,7 @@ function ProcessDrawer({ ticket, onClose, onChanged, onDirty, openId: initialOpe
   );
 }
 
-function ProcessStep({ step: s, open, onToggle, byId, userOptions, users, gateRule, canApproveForSa, onDirty, apply, onDeleted }) {
+function ProcessStep({ step: s, open, onToggle, byId, userOptions, users, gateRule, onDirty, apply, onDeleted }) {
   const { user } = useAuth();
   const def = milestoneOf(s.step_type);
   const involved = REVIEW_AREAS.filter((a) => s.reviews[a.key].people.length || s.reviews[a.key].notes);
@@ -415,7 +414,7 @@ function ProcessStep({ step: s, open, onToggle, byId, userOptions, users, gateRu
           </div>
           {open ? <ChevronDown size={15} className="mt-0.5 shrink-0 text-slate-400" /> : <ChevronRight size={15} className="mt-0.5 shrink-0 text-slate-300" />}
         </button>
-        {open && <ProcessStepEditor step={s} user={user} userOptions={userOptions} users={users} gateRule={gateRule} canApproveForSa={canApproveForSa} onDirty={onDirty} apply={apply} onDeleted={onDeleted} />}
+        {open && <ProcessStepEditor step={s} user={user} userOptions={userOptions} users={users} gateRule={gateRule} onDirty={onDirty} apply={apply} onDeleted={onDeleted} />}
       </div>
     </li>
   );
@@ -467,10 +466,10 @@ function FileList({ files, className = '' }) {
 
 const GATE_TONE = { draft: 'bg-slate-200 text-slate-700', failure: 'bg-red-600 text-white', review: 'bg-amber-100 text-amber-900 ring-1 ring-amber-300', denied: 'bg-red-600 text-white', approved: 'bg-emerald-600 text-white' };
 const GATE_ABOUT = {
-  draft: 'Being filled in. Submit it at the foot of the form to send it to the SAC list.',
+  draft: 'Being filled in. Submit it at the foot of the form to send it to the SSAC list.',
   failure: 'Submitted with a criterion not met.',
   review: 'Submitted and the criteria are met: waiting on the solution architect’s approval.',
-  denied: 'Not qualified: the Technical Fit was denied. It stays on the SAC list until it’s marked done.',
+  denied: 'Not qualified: the Technical Fit was denied. It stays on the SSAC list until it’s marked done.',
   approved: 'Qualified: this ticket can move into Qualified and beyond. Select Done to close it out.',
 };
 /** Where an Initial Gate Review stands, worked out each time it's saved (or set by hand): Not submitted, Gate Failure, With SA, Denied or Approved. */
@@ -545,7 +544,7 @@ function QualificationTest({ test: q, value, onChange }) {
  * A staffing event open for editing. What it is, when it's due, how critical and a gate's decision are the ticket owner's
  * (or an admin's); the request, the blocks of work, who was there and done are anyone's, so solution architects answer here.
  */
-function ProcessStepEditor({ step: s, user, userOptions, users, gateRule, canApproveForSa, onDirty, apply, onDeleted }) {
+function ProcessStepEditor({ step: s, user, userOptions, users, gateRule, onDirty, apply, onDeleted }) {
   const { readOnly } = useContext(TicketAccess);
   const [form, setForm] = useState(() => stepForm(s));
   const [saved, setSaved] = useState(() => JSON.stringify(stepForm(s)));
@@ -562,10 +561,10 @@ function ProcessStepEditor({ step: s, user, userOptions, users, gateRule, canApp
   const setAnswer = (k, v) => setForm((f) => { const { [k]: _, ...rest } = f.qualification; return { ...f, qualification: v === undefined ? rest : { ...rest, [k]: v } }; });
   const setReview = (area, k, v) => setForm((f) => ({ ...f, reviews: { ...f.reviews, [area]: { ...f.reviews[area], [k]: v } } }));
   // Only people who were there can have approved.
-  // On an Initial Gate Review the Technical Fit is approved on a named architect's behalf: with none left, the approval goes.
+  // An event is accepted on a named architect's behalf: with none left, the acceptance goes.
   const setPeople = (area, v) => setForm((f) => ({
     ...f,
-    sa_response: area === 'technical' && !v.length && f.sa_response === 'approve' && milestoneOf(f.step_type).qualifies && !canApproveForSa ? '' : f.sa_response,
+    sa_response: area === 'technical' && !v.length && f.sa_response === 'approve' ? '' : f.sa_response,
     reviews: { ...f.reviews, [area]: { ...f.reviews[area], people: v, approved: f.reviews[area].approved.filter((id) => v.includes(id)) } },
   }));
   const def = milestoneOf(form.step_type);
@@ -711,7 +710,7 @@ function ProcessStepEditor({ step: s, user, userOptions, users, gateRule, canApp
       </WorkBlock>
 
       {/* The Solution Architect Response: the architect's notes, links and documents, then (on a review that needs approval) where they landed. Anyone can write it. */}
-      {/* Approve / Deny / Need more info saves the form as it's ticked, as the SAC row does, so the two never disagree. */}
+      {/* SA Accept saves the form as it's ticked, as the SSAC row does, so the two never disagree. */}
       <section className="rounded-lg border border-brand-100 bg-brand-50/40 p-2.5">
         <div className="mb-1.5 text-xs font-semibold text-slate-700">{def.saLabel || 'Solution Architect Response'}</div>
         <label className="mb-0.5 block text-[11px] font-medium text-slate-600" htmlFor={`ps-sa-${s.id}`}>SA Notes</label>
@@ -722,10 +721,10 @@ function ProcessStepEditor({ step: s, user, userOptions, users, gateRule, canApp
         {needsApproval(s.step_type) && (
           <>
             <SaChecks className="mt-2.5 flex flex-wrap gap-x-4 gap-y-1 border-t border-brand-100 pt-2" value={form.sa_response} onChange={(v) => save({ sa_response: v })} disabled={busy} about={s.step_type}
-              blocked={def.qualifies && !architects.length && !canApproveForSa ? { approve: NEEDS_ARCHITECT } : {}} />
-            {def.qualifies && !architects.length && form.sa_response !== 'approve' && <p className="mt-1 text-[11px] text-slate-500">{canApproveForSa ? 'No solution architect is picked: as an admin or a BD team lead, you can approve in their place.' : 'To approve, first pick the solution architect at the top of this form. An admin or a BD team lead can approve in their place.'}</p>}
+              blocked={!architects.length ? { approve: NEEDS_ARCHITECT } : {}} />
+            {!architects.length && form.sa_response !== 'approve' && <p className="mt-1 text-[11px] text-slate-500">To accept, first pick the solution architect at the top of this form: they are the approving authority, whoever ticks the box.</p>}
             {/* Whoever ticks Approve does it on the named architect's behalf; a saved approval keeps the name of who ticked it. */}
-            {def.qualifies && form.sa_response === 'approve' && (
+            {form.sa_response === 'approve' && (
               <SaApprovedNote className="mt-1" architects={architects} by={s.sa_response === 'approve' && s.sa_response_by ? s.sa_response_by : users.find((u) => u.id === user.id) || user} />
             )}
           </>
@@ -796,10 +795,10 @@ function ProcessStepEditor({ step: s, user, userOptions, users, gateRule, canApp
           {!readOnly && (s.author?.id === user.id || user.role === 'admin') && (
             <button type="button" className="btn-ghost px-2 py-1 text-xs text-slate-500 hover:text-red-600" onClick={remove} aria-label="Delete staffing event" title="Delete staffing event"><Trash2 size={13} /></button>
           )}
-          {/* Done is what closes an event out: off the SAC list, its process tag off the ticket. A review set to Approved by hand before it was submitted can be closed too. */}
+          {/* Done is what closes an event out: off the SSAC list, its process tag off the ticket. A review set to Approved by hand before it was submitted can be closed too. */}
           {(!s.draft || s.gate?.result === 'approved') && (
             <button type="button" className="btn px-2.5 py-1.5 text-xs" onClick={() => save({ done: !form.done })} disabled={busy}
-              title={form.done ? (def.qualifies ? 'Reopen it to make changes: it has to be submitted again to go back to the SAC list' : 'Put it back on the SAC list') : `Close it out: it leaves the SAC list${def.tag ? ` and the ${tagName(def.tag)} tag comes off the ticket` : ''}`}>
+              title={form.done ? (def.qualifies ? 'Reopen it to make changes: it has to be submitted again to go back to the SSAC list' : 'Put it back on the SSAC list') : `Close it out: it leaves the SSAC list${def.tag ? ` and the ${tagName(def.tag)} tag comes off the ticket` : ''}`}>
               {form.done ? <><RotateCcw size={12} /> Reopen</> : <><Check size={12} /> Done</>}
             </button>
           )}
@@ -808,15 +807,15 @@ function ProcessStepEditor({ step: s, user, userOptions, users, gateRule, canApp
           </button>
           {def.qualifies && !s.draft && !s.done && (
             <button type="button" className="btn px-2.5 py-1.5 text-xs" onClick={() => save({ recall: true })} disabled={busy}
-              title={`Take it back off the SAC list to work on it. The ${tagName('Initial Gate')} tag comes off the ticket until it’s submitted again.`}>
-              <RotateCcw size={12} /> Recall from SAC
+              title={`Take it back off the SSAC list to work on it. The ${tagName('Initial Gate')} tag comes off the ticket until it’s submitted again.`}>
+              <RotateCcw size={12} /> Recall from SSAC
             </button>
           )}
-          {/* Already valid and approved inside the ticket: there's nothing to ask the SAC for. */}
+          {/* Already valid and approved inside the ticket: there's nothing to ask the SSAC for. */}
           {s.draft && s.gate?.result !== 'approved' && (
             <button type="button" className="btn-primary bg-emerald-600 px-3 py-1.5 text-xs hover:bg-emerald-700" onClick={() => save({ submit: true })} disabled={busy}
-              title="Save it and send it to the SAC list for the solution architect’s approval. The ticket is tagged Initial Gate until then.">
-              Submit to SAC
+              title="Save it and send it to the SSAC list for the solution architect’s approval. The ticket is tagged Initial Gate until then.">
+              Submit to SSAC
             </button>
           )}
         </span>
