@@ -229,10 +229,10 @@ export default function CloseToClosing() {
           </dl>
         )}
         <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white print:overflow-visible print:rounded-none print:border-0">
-          <table className="w-full min-w-[85rem] table-fixed text-left text-sm print:min-w-0 print:text-[10px]">
+          <table className="w-full min-w-[72rem] table-fixed divide-y divide-slate-100 text-left text-sm print:min-w-0 print:divide-slate-300 print:text-[10px]">
             <thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold tracking-wide text-slate-500 uppercase print:border-slate-400 print:text-[8px]">
               <tr>
-                <th className="w-[22%] px-4 py-2.5 print:w-[19%] print:px-1.5 print:py-1"><SortHead k="name" sort={sort} onSort={sortOn}>Opportunity</SortHead></th>
+                <th className="px-4 py-2.5 print:px-1.5 print:py-1"><SortHead k="name" sort={sort} onSort={sortOn}>Opportunity</SortHead></th>
                 <th className="w-28 px-3 py-2.5 text-right print:w-[9%] print:px-1.5 print:py-1"><SortHead k="value" sort={sort} onSort={sortOn}>Value</SortHead></th>
                 <th className="w-24 px-3 py-2.5 print:w-[7%] print:px-1.5 print:py-1">Duration</th>
                 <th className="w-36 px-3 py-2.5 print:w-[11%] print:px-1.5 print:py-1">Category</th>
@@ -240,18 +240,18 @@ export default function CloseToClosing() {
                 <th className="w-36 px-3 py-2.5 whitespace-nowrap print:w-[10%] print:px-1.5 print:py-1"><SortHead k="po" sort={sort} onSort={sortOn}>Est. PO Date</SortHead></th>
                 <th className="w-52 px-3 py-2.5 print:w-[13%] print:px-1.5 print:py-1"><SortHead k="status" sort={sort} onSort={sortOn}>Status</SortHead></th>
                 <th className="w-32 px-3 py-2.5 print:w-[8%] print:px-1.5 print:py-1"><SortHead k="expectation" sort={sort} onSort={sortOn}>Expectation</SortHead></th>
-                <th className="px-3 py-2.5 print:px-1.5 print:py-1">Status note</th>
                 <th className="w-9 print:hidden" />
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100 print:divide-slate-300">
-              {rows === null && <tr><td colSpan={10} className="px-4 py-8 text-center text-slate-400">Loading…</td></tr>}
-              {rows?.length === 0 && <tr><td colSpan={10} className="px-4 py-8 text-center text-slate-400">Nothing is in Under Evaluation or Awarded yet. Add a ticket with the search above.</td></tr>}
-              {rows?.length > 0 && !sorted.length && <tr><td colSpan={10} className="px-4 py-8 text-center text-slate-400">No tickets on the list match.</td></tr>}
-              {sorted.map((r) => (
-                <Row key={r.ticket_id} row={r} selected={openId === r.ticket_id} onOpen={() => setOpenId(r.ticket_id)} run={run} />
-              ))}
+            {/* Each opportunity is a body of its own: its row of columns, then its status note across the full width below. */}
+            <tbody>
+              {rows === null && <tr><td colSpan={9} className="px-4 py-8 text-center text-slate-400">Loading…</td></tr>}
+              {rows?.length === 0 && <tr><td colSpan={9} className="px-4 py-8 text-center text-slate-400">Nothing is in Under Evaluation or Awarded yet. Add a ticket with the search above.</td></tr>}
+              {rows?.length > 0 && !sorted.length && <tr><td colSpan={9} className="px-4 py-8 text-center text-slate-400">No tickets on the list match.</td></tr>}
             </tbody>
+            {sorted.map((r) => (
+              <Row key={r.ticket_id} row={r} selected={openId === r.ticket_id} onOpen={() => setOpenId(r.ticket_id)} run={run} />
+            ))}
           </table>
         </div>
       </div>
@@ -389,7 +389,8 @@ function Row({ row: r, selected, onOpen, run }) {
   const expectation = EXPECTATION[r.expectation];
   const stop = (e) => e.stopPropagation();
   return (
-    <tr onClick={onOpen} className={`cursor-pointer align-top transition ${selected ? 'bg-brand-50/60' : 'hover:bg-slate-50'}`}>
+    <tbody className={`transition print:break-inside-avoid ${selected ? 'bg-brand-50/60' : 'hover:bg-slate-50'}`}>
+    <tr onClick={onOpen} className="cursor-pointer align-top">
       <td className="px-4 py-3 print:px-1.5 print:py-1.5">
         <button type="button" className="text-left font-semibold text-slate-900 hover:text-brand-700">{r.title}</button>
         <div className="mt-0.5 text-xs text-slate-500 print:text-[8px]">{[r.organization, r.owner && fullName(r.owner)].filter(Boolean).join(' · ')}</div>
@@ -428,13 +429,22 @@ function Row({ row: r, selected, onOpen, run }) {
           </select>
         )}
       </td>
-      <td className="px-3 py-3 print:px-1.5 print:py-1.5" onClick={stop}><Notes row={r} run={run} /></td>
       <td className="py-3 pr-2 print:hidden" onClick={stop}>
         <button type="button" aria-label={`Take ${r.title} off the list`} title="Take off this list"
           onClick={() => confirm(`Take “${r.title}” off Close to closing? The ticket itself isn’t changed. It comes back if it moves into a stage that belongs here, or if you add it again.`) && run(() => api.del(`/c2c/${r.ticket_id}`))}
           className="rounded p-1 text-slate-300 hover:bg-slate-100 hover:text-slate-600"><X size={14} /></button>
       </td>
     </tr>
+    {/* The status note, under the row it belongs to. */}
+    <tr>
+      <td colSpan={9} className="px-4 pt-0 pb-3 print:px-1.5 print:pb-1.5">
+        <div className="flex gap-3 border-l-2 border-slate-200 pl-3 print:gap-2 print:pl-2">
+          <div className="w-24 shrink-0 pt-0.5 text-[11px] font-semibold tracking-wide text-slate-400 uppercase print:w-16 print:text-[7px]">Status note</div>
+          <div className="min-w-0 flex-1"><Notes row={r} run={run} /></div>
+        </div>
+      </td>
+    </tr>
+    </tbody>
   );
 }
 
