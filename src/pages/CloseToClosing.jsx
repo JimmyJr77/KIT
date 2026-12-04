@@ -438,7 +438,7 @@ function Row({ row: r, selected, onOpen, run }) {
     {/* The status note, under the row it belongs to. */}
     <tr>
       <td colSpan={9} className="px-4 pt-0 pb-3 print:px-1.5 print:pb-1.5">
-        <div className="flex gap-3 border-l-2 border-slate-200 pl-3 print:gap-2 print:pl-2">
+        <div className="flex gap-3 rounded-r-md border-l-2 border-blue-200 bg-blue-50 py-2 pr-3 pl-3 print:gap-2 print:rounded-none print:border-slate-200 print:bg-transparent print:py-0 print:pr-0 print:pl-2">
           <div className="w-24 shrink-0 pt-0.5 text-[11px] font-semibold tracking-wide text-slate-400 uppercase print:w-16 print:text-[7px]">Status note</div>
           <div className="min-w-0 flex-1"><Notes row={r} run={run} /></div>
         </div>
