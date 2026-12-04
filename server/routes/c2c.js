@@ -3,8 +3,10 @@
 // pipeline ticket can be added by hand. Anyone can take a ticket off the list: it comes back when it moves into one of
 // those stages again, or when it's added again.
 // Once on the list a ticket stays when its deal closes: its category then reads from the deal (Awarded, Paid (Won),
-// Closed - Not awarded) instead of its stage, and a paid or closed deal's status is Closed. Notes are the ticket's own
-// comments and notes.
+// Closed - Not awarded) instead of its stage, and a paid or closed deal's status is Closed.
+// Status notes are C2C notes (c2c_notes): written for this list, kept apart from the ticket's comments and notes, and
+// never sent to Pipedrive. A row shows its latest, unless some are picked. Anyone writes one; its author edits it; its
+// author or an admin deletes it. They're also in the ticket's Strategy pane, under C2C Notes.
 import { Router } from 'express';
 import { db, json } from '../db.js';
 import { reportStager } from '../pipelines.js';
@@ -14,6 +16,7 @@ import { canEditTicket } from '../../src/lib/ticketAccess.js';
 import { ticketEditDenied } from './tickets.js';
 import { gateFlagger } from '../staffing.js';
 import { openStrategies } from '../strategy.js';
+import { notifyMentions } from '../mentions.js';
 
 const r = Router();
 
@@ -59,8 +62,28 @@ function addEvaluating() {
 /** Where the deal itself says the ticket has got to (shown as its category), or null while it's still in a stage. */
 const dealOutcome = (t) => (t.deal_status === 'won' ? 'paid' : t.deal_status === 'lost' ? 'closed' : t.pipeline_status === 'Awarded' ? 'awarded' : null);
 
-/** The notes picked for a row: note_ids, or the single note_id of a row picked before there could be several. */
-const pickedIds = (c) => { const ids = json.parse(c.note_ids, null); return Array.isArray(ids) ? ids.map(Number) : c.note_id ? [c.note_id] : []; };
+/** The C2C notes picked for a row (none: it shows its latest). */
+const pickedIds = (c) => { const ids = json.parse(c?.note_ids, null); return Array.isArray(ids) ? ids.map(Number) : []; };
+
+/** C2C notes, newest first, by ticket id: every ticket's, or one ticket's. `mine` and `can_delete` are for this person. */
+function c2cNotes(user, ticketId = null) {
+  const out = new Map();
+  db.prepare(`SELECT n.*, u.first_name, u.last_name FROM c2c_notes n LEFT JOIN users u ON u.id = n.author_id
+    ${ticketId ? 'WHERE n.ticket_id = ?' : ''} ORDER BY n.created_at DESC, n.id DESC`).all(...(ticketId ? [ticketId] : [])).forEach((n) => {
+    if (!out.has(n.ticket_id)) out.set(n.ticket_id, []);
+    out.get(n.ticket_id).push({ id: n.id, body: n.body, created_at: n.created_at, updated_at: n.updated_at ?? null,
+      author: n.first_name ? { id: n.author_id, first_name: n.first_name, last_name: n.last_name } : null,
+      mine: n.author_id === user.id, can_delete: n.author_id === user.id || user.role === 'admin' });
+  });
+  return out;
+}
+
+/** One ticket's C2C notes for its Strategy pane: the notes, the ones picked for its row, and whether it's on the list. */
+function ticketNotes(user, ticketId) {
+  const notes = c2cNotes(user, ticketId).get(ticketId) || [];
+  const c = db.prepare('SELECT note_ids, removed_at FROM c2c_tickets WHERE ticket_id = ?').get(ticketId);
+  return { notes, note_ids: pickedIds(c).filter((id) => notes.some((n) => n.id === id)), on_list: !!c && !c.removed_at };
+}
 
 function list(user) {
   addEvaluating();
@@ -71,18 +94,7 @@ function list(user) {
   // "My tickets", as on the board: ones this person owns, directs, or has a priority card on.
   const carded = new Set(db.prepare(`SELECT DISTINCT c.ticket_id FROM priority_cards c JOIN card_assignees a ON a.card_id = c.id
     WHERE a.user_id = ? AND c.ticket_id IN (SELECT ticket_id FROM c2c_tickets)`).all(user.id).map((x) => x.ticket_id));
-  const notes = new Map();
-  if (rows.length) {
-    db.prepare(`SELECT m.id, m.ticket_id, m.body, m.kind, m.created_at, m.updated_at, m.author_id, u.first_name, u.last_name
-      FROM ticket_comments m LEFT JOIN users u ON u.id = m.author_id
-      WHERE m.parent_id IS NULL AND m.kind IN ('comment', 'note') AND (m.target_type IS NULL OR m.target_type IN ('activity', 'subtask'))
-        AND m.ticket_id IN (SELECT ticket_id FROM c2c_tickets)
-      ORDER BY m.created_at DESC, m.id DESC`).all().forEach((m) => {
-      if (!notes.has(m.ticket_id)) notes.set(m.ticket_id, []);
-      notes.get(m.ticket_id).push({ id: m.id, body: m.body, created_at: m.created_at, updated_at: m.updated_at ?? null,
-        author: m.first_name ? { id: m.author_id, first_name: m.first_name, last_name: m.last_name } : null, mine: m.author_id === user.id });
-    });
-  }
+  const notes = rows.length ? c2cNotes(user) : new Map();
   const gateFlags = gateFlagger();
   const strategies = openStrategies(); // each ticket's open obstacles with their strategies: part of its status note
   return rows.map((t) => {
@@ -178,6 +190,59 @@ r.post('/import', (req, res) => {
   res.json(page(req.user));
 });
 
+// ---- C2C notes. A ticket's are read and written whether or not it's on the list now (they're kept in its Strategy pane).
+
+const noteTicket = (id) => db.prepare("SELECT id FROM tickets WHERE id = ? AND ticket_type = 'bid'").get(Number(id) || 0);
+const noteText = (v) => String(v || '').trim().slice(0, 8000);
+
+/** A ticket's C2C notes, newest first, with the ones picked for its row. */
+r.get('/notes/:ticketId', (req, res) => {
+  const t = noteTicket(req.params.ticketId);
+  if (!t) return res.status(404).json({ error: 'Ticket not found' });
+  res.json(ticketNotes(req.user, t.id));
+});
+
+/** Body: { body }. A new C2C note on the ticket, from anyone. Where notes are picked for its row, it joins them, so it shows. */
+r.post('/notes/:ticketId', (req, res) => {
+  const t = noteTicket(req.params.ticketId);
+  if (!t) return res.status(404).json({ error: 'Ticket not found' });
+  const body = noteText(req.body?.body);
+  if (!body) return res.status(400).json({ error: 'Write something first' });
+  const id = db.prepare('INSERT INTO c2c_notes (ticket_id, body, author_id) VALUES (?, ?, ?)').run(t.id, body, req.user.id).lastInsertRowid;
+  const picked = pickedIds(db.prepare('SELECT note_ids FROM c2c_tickets WHERE ticket_id = ?').get(t.id));
+  if (picked.length) db.prepare('UPDATE c2c_tickets SET note_ids = ? WHERE ticket_id = ?').run(json.str([id, ...picked]), t.id);
+  notifyMentions(req.user, body, { ticket_id: t.id });
+  res.json(ticketNotes(req.user, t.id));
+});
+
+/** Body: { body }. Its author rewrites a C2C note. */
+r.put('/notes/:noteId', (req, res) => {
+  const n = db.prepare('SELECT * FROM c2c_notes WHERE id = ?').get(Number(req.params.noteId) || 0);
+  if (!n) return res.status(404).json({ error: 'That note is gone' });
+  if (n.author_id !== req.user.id) return res.status(403).json({ error: 'Only the author can edit this note' });
+  const body = noteText(req.body?.body);
+  if (!body) return res.status(400).json({ error: 'A note can’t be empty' });
+  if (body !== n.body) {
+    db.prepare("UPDATE c2c_notes SET body = ?, updated_at = datetime('now') WHERE id = ?").run(body, n.id);
+    notifyMentions(req.user, body, { ticket_id: n.ticket_id }, n.body);
+  }
+  res.json(ticketNotes(req.user, n.ticket_id));
+});
+
+/** Its author, or an admin, deletes a C2C note. It leaves the ones picked for the row too. */
+r.delete('/notes/:noteId', (req, res) => {
+  const n = db.prepare('SELECT * FROM c2c_notes WHERE id = ?').get(Number(req.params.noteId) || 0);
+  if (!n) return res.status(404).json({ error: 'That note is gone' });
+  if (n.author_id !== req.user.id && req.user.role !== 'admin') return res.status(403).json({ error: 'Only the author or an admin can delete this note' });
+  db.transaction(() => {
+    db.prepare('DELETE FROM c2c_notes WHERE id = ?').run(n.id);
+    const c = db.prepare('SELECT note_ids FROM c2c_tickets WHERE ticket_id = ?').get(n.ticket_id);
+    const left = pickedIds(c).filter((id) => id !== n.id);
+    if (c && left.length !== pickedIds(c).length) db.prepare('UPDATE c2c_tickets SET note_ids = ? WHERE ticket_id = ?').run(left.length ? json.str(left) : null, n.ticket_id);
+  })();
+  res.json(ticketNotes(req.user, n.ticket_id));
+});
+
 const entry = (id) => db.prepare('SELECT c.*, t.created_by, t.ticket_type, t.pipeline_id, t.pipeline_status FROM c2c_tickets c JOIN tickets t ON t.id = c.ticket_id WHERE c.ticket_id = ? AND c.removed_at IS NULL').get(Number(id) || 0);
 
 /**
@@ -217,10 +282,10 @@ r.put('/:ticketId', (req, res) => {
     db.prepare('UPDATE c2c_tickets SET expectation = ? WHERE ticket_id = ?').run(b.expectation ?? null, c.ticket_id);
   }
   if ('note_ids' in b) {
-    const ok = db.prepare("SELECT id FROM ticket_comments WHERE id = ? AND ticket_id = ? AND parent_id IS NULL AND kind IN ('comment', 'note')");
+    const ok = db.prepare('SELECT id FROM c2c_notes WHERE id = ? AND ticket_id = ?');
     const ids = [...new Set((Array.isArray(b.note_ids) ? b.note_ids : []).map(Number).filter(Boolean))].slice(0, 20);
     if (ids.some((id) => !ok.get(id, c.ticket_id))) return res.status(400).json({ error: 'That note is no longer on this ticket' });
-    db.prepare('UPDATE c2c_tickets SET note_ids = ?, note_id = NULL WHERE ticket_id = ?').run(json.str(ids), c.ticket_id);
+    db.prepare('UPDATE c2c_tickets SET note_ids = ? WHERE ticket_id = ?').run(ids.length ? json.str(ids) : null, c.ticket_id);
   }
   res.json(page(req.user));
 });

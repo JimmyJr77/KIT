@@ -16,6 +16,8 @@ import { MarketingDrawer } from './TicketMarketing.jsx';
 import { inDetailsBox, kitFieldLabel } from '../lib/dealFields.js';
 import { CRITERIA, SCORE_LABELS, DEFAULT_PWIN_WEIGHTS, DEFAULT_PWIN_GATES, pwin, weightShares } from '../lib/assessment.js';
 import LinkText from '../components/LinkText.jsx';
+import NoteBox from '../components/NoteBox.jsx';
+import { MentionText } from '../components/MentionTextarea.jsx';
 
 /**
  * The menu items along the ticket pane's left edge. Strategy and the win assessment are for pipeline tickets only; Marketing
@@ -867,8 +869,9 @@ function SaveBar({ dirty, busy, savedAt, savedBy, error, onSave }) {
  * A pipeline ticket's strategy: a list of obstacles, each with the strategies for getting past it. "Add a new strategy" at
  * the top opens two boxes, Obstacle and Strategy, which together start a new one; more strategies can be added to any
  * obstacle. An obstacle that's overcome is crossed off, with what came of it (Outcome), and kept underneath for context.
- * The strategies of the obstacles still open are what Close to closing shows as the ticket's status note, with the notes
- * picked for it. Each change is saved as it's made, by the ticket's owner, its BD director, a BD director on its territory, a BD lead or an admin.
+ * The strategies of the obstacles still open are what Close to closing shows as the ticket's status note, with the C2C
+ * notes picked for it. Each change is saved as it's made, by the ticket's owner, its BD director, a BD director on its territory, a BD lead or an admin.
+ * Two tabs: Obstacles (the above; the crossed-off ones are tucked away until asked for) and C2C Notes (see C2cNotes).
  */
 function StrategyDrawer({ ticket, onClose, onChanged, onDirty }) {
   const [plan, setPlan] = usePlan(ticket.id);
@@ -879,8 +882,17 @@ function StrategyDrawer({ ticket, onClose, onChanged, onDirty }) {
   const [editing, setEditing] = useState(null); // the one text being written elsewhere: 'o12' (an obstacle), 's4' (a strategy), 'add12' (a new strategy for obstacle 12), 'x12' (crossing 12 off), 'out12' (its outcome)
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [tab, setTab] = useState('obstacles'); // 'obstacles' or 'c2c' (the C2C notes)
+  const [showDone, setShowDone] = useState(false); // crossed-off obstacles stay hidden until asked for
+  const [noteOpen, setNoteOpen] = useState(false); // a C2C note is being written
   const dirty = !!draft && !!(draft.obstacle.trim() || draft.strategy.trim());
-  useEffect(() => { onDirty?.(dirty || !!editing); }, [dirty, editing]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { onDirty?.(dirty || !!editing || noteOpen); }, [dirty, editing, noteOpen]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Leaving a tab with something half-written asks first.
+  const goTo = (next) => {
+    if (next === tab) return;
+    if ((dirty || editing || noteOpen) && !confirm('Discard what you’re writing?')) return;
+    setDraft(null); setEditing(null); setNoteOpen(false); setTab(next);
+  };
 
   // Every change answers with the list as it now stands.
   const run = async (fn) => {
@@ -932,13 +944,22 @@ function StrategyDrawer({ ticket, onClose, onChanged, onDirty }) {
 
   return (
     <TicketAccess.Provider value={{ ...access, readOnly, note: 'View only. The ticket’s owner, its BD director, a BD director on its territory, a BD lead or an admin can change the strategy. You can still comment.' }}>
-    <DrawerShell title="Strategy" subtitle="What stands in the way, and how we get past it" onClose={onClose} lockable
-      footer={plan && (
+    <DrawerShell title="Strategy" subtitle="What stands in the way, and how we get past it" onClose={onClose}
+      footer={plan && tab === 'obstacles' && !readOnly && (
         <p className={`text-[11px] ${error ? 'text-red-600' : 'text-slate-400'}`}>
           {error || (plan.strategy_updated_at ? <><Check size={11} className="mr-0.5 inline" />Saved {stamp(plan.strategy_updated_at)}{plan.strategy_updated_by ? ` by ${plan.strategy_updated_by}` : ''}</> : 'Each change is saved as you make it.')}
         </p>
       )}>
-      {plan ? (
+      <div role="tablist" aria-label="Strategy" className="mb-4 flex gap-1 rounded-lg bg-slate-100 p-1">
+        {[['obstacles', 'Obstacles'], ['c2c', 'C2C Notes']].map(([k, label]) => (
+          <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => goTo(k)}
+            className={`flex-1 rounded-md px-3 py-1.5 text-sm font-medium transition ${tab === k ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-800'}`}>{label}</button>
+        ))}
+      </div>
+      {tab === 'c2c' ? <C2cNotes ticket={ticket} onChanged={onChanged} onWriting={setNoteOpen} /> : plan ? (
+        <>
+        {readOnly && <ViewOnlyNote className="mb-3" />}
+        <fieldset disabled={readOnly} className="min-w-0">
         <div className="space-y-5">
           {!readOnly && !draft && (
             <button type="button" className="btn-primary w-full justify-center" onClick={() => { setDraft({ obstacle: '', strategy: '' }); setEditing(null); }}>
@@ -1007,8 +1028,13 @@ function StrategyDrawer({ ticket, onClose, onChanged, onDirty }) {
 
           {done.length > 0 && (
             <section className="space-y-2">
-              <h4 className="flex items-center gap-1.5 text-xs font-semibold tracking-wide text-slate-500 uppercase"><Check size={13} /> Overcome <span className="font-normal text-slate-400 normal-case">· kept for context</span></h4>
-              {done.map((o) => (
+              <button type="button" aria-expanded={showDone} onClick={() => setShowDone(!showDone)}
+                className="flex w-full items-center gap-1.5 rounded-md px-1 py-1 text-left text-xs font-semibold tracking-wide text-slate-500 uppercase hover:bg-slate-50 hover:text-slate-700"
+                title={showDone ? 'Hide the closed-out obstacles and their strategies' : 'Show the closed-out obstacles and their strategies'}>
+                {showDone ? <ChevronDown size={13} /> : <ChevronRight size={13} />} Closed out ({done.length})
+                <span className="font-normal text-slate-400 normal-case">· {showDone ? 'kept for context' : 'hidden: show'}</span>
+              </button>
+              {showDone && done.map((o) => (
                 <article key={o.id} className="rounded-lg border border-slate-200 bg-slate-50/70">
                   <header className="flex items-start gap-2 px-3 pt-2">
                     <div className="min-w-0 flex-1">
@@ -1044,9 +1070,75 @@ function StrategyDrawer({ ticket, onClose, onChanged, onDirty }) {
           )}
           <CrmSection organization={ticket.organization} ticketId={ticket.id} />
         </div>
+        </fieldset>
+        </>
       ) : <p className="text-sm text-slate-400">Loading…</p>}
     </DrawerShell>
     </TicketAccess.Provider>
+  );
+}
+
+/**
+ * The C2C Notes tab: every C2C note on the ticket, newest first. They're the status notes of the Close to closing list,
+ * kept apart from the ticket's comments and notes, and never sent to Pipedrive. Anyone adds one; its author edits it; its
+ * author or an admin deletes it. While the ticket is on the list, its row shows the latest note unless some are picked
+ * here ("Show in C2C"); the ones showing are outlined. `onWriting` says whether a note is being written.
+ */
+function C2cNotes({ ticket, onChanged, onWriting }) {
+  const [data, setData] = useState(null); // { notes, note_ids, on_list }
+  const [editing, setEditing] = useState(null); // null, 'new', or the id of the note being edited
+  const [error, setError] = useState('');
+  useEffect(() => { api.get(`/c2c/notes/${ticket.id}`).then(setData).catch((e) => setError(e.message)); }, [ticket.id]);
+  useEffect(() => { onWriting?.(!!editing); }, [editing]); // eslint-disable-line react-hooks/exhaustive-deps
+  const took = (d) => { setData(d); setEditing(null); setError(''); onChanged(); };
+  // A note that doesn't save stays in its box with the reason.
+  const add = async (body) => took(await api.post(`/c2c/notes/${ticket.id}`, { body }));
+  const edit = async (id, body) => took(await api.put(`/c2c/notes/${id}`, { body }));
+  const remove = async (n) => {
+    if (!confirm('Delete this C2C note? It can’t be brought back.')) return;
+    try { took(await api.del(`/c2c/notes/${n.id}`)); } catch (e) { setError(e.message); }
+  };
+  const pick = async (ids) => {
+    try { await api.put(`/c2c/${ticket.id}`, { note_ids: ids }); setData((d) => ({ ...d, note_ids: ids })); setError(''); onChanged(); } catch (e) { setError(e.message); }
+  };
+  if (!data) return <p className={`text-sm ${error ? 'text-red-600' : 'text-slate-400'}`}>{error || 'Loading…'}</p>;
+  const picked = data.note_ids;
+  const shown = picked.length ? picked : data.notes.slice(0, 1).map((n) => n.id);
+  return (
+    <div className="space-y-3">
+      <p className="text-xs text-slate-500">
+        Status notes for Close to closing. They’re kept here, apart from the ticket’s comments and notes.
+        {data.on_list ? ' The list shows the latest one, unless you pick which to show.' : ' This ticket isn’t on the list now.'}
+      </p>
+      {editing === 'new'
+        ? <NoteBox onSave={add} onCancel={() => setEditing(null)} label="New C2C note" />
+        : <button type="button" className="btn-primary w-full justify-center" onClick={() => setEditing('new')}><Plus size={15} /> Add a C2C note</button>}
+      {error && <p className="text-xs text-red-600">{error}</p>}
+      {!data.notes.length && editing !== 'new' && <p className="rounded-lg border border-dashed border-slate-200 p-3 text-sm text-slate-400">No C2C notes yet.</p>}
+      {data.notes.map((n) => {
+        const showing = data.on_list && shown.includes(n.id);
+        return editing === n.id ? <NoteBox key={n.id} initial={n.body} onSave={(body) => edit(n.id, body)} onCancel={() => setEditing(null)} label="Edit your C2C note" /> : (
+          <article key={n.id} className={`group rounded-lg border bg-white px-3 py-2 ${showing ? 'border-brand-500 ring-1 ring-brand-200' : 'border-slate-200'}`}>
+            <p className="text-sm break-words whitespace-pre-wrap text-slate-800"><MentionText text={n.body} /></p>
+            <div className="mt-1 flex min-h-6 flex-wrap items-center justify-between gap-2">
+              <p className="text-[11px] text-slate-400">{[n.author && fullName(n.author), stamp(n.created_at), n.updated_at && 'edited'].filter(Boolean).join(' · ')}</p>
+              <span className="flex shrink-0 items-center gap-0.5">
+                {data.on_list && (
+                  <button type="button" aria-pressed={showing}
+                    onClick={() => pick(picked.includes(n.id) ? picked.filter((x) => x !== n.id) : showing ? [n.id] : [...picked, n.id])}
+                    title={picked.includes(n.id) ? 'Picked as a status note in Close to closing. Click to take it out.' : showing ? 'Showing in Close to closing as the latest note. Click to keep it there.' : 'Add this note to the status note in Close to closing'}
+                    className={`mr-1 rounded px-1.5 py-0.5 text-[11px] ${showing ? 'bg-brand-100 font-medium text-brand-800' : 'text-slate-400 hover:bg-slate-100 hover:text-slate-700'}`}>
+                    {showing ? 'Shown in C2C' : 'Show in C2C'}
+                  </button>
+                )}
+                {n.mine && <button type="button" className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700" onClick={() => setEditing(n.id)} aria-label="Edit this C2C note" title="Edit"><PenLine size={13} /></button>}
+                {n.can_delete && <button type="button" className="rounded p-1 text-slate-400 hover:bg-red-50 hover:text-red-600" onClick={() => remove(n)} aria-label="Delete this C2C note" title="Delete"><Trash2 size={13} /></button>}
+              </span>
+            </div>
+          </article>
+        );
+      })}
+    </div>
   );
 }
 

@@ -2056,6 +2056,41 @@ addColumn('c2c_tickets', 'removed_at', 'TEXT');
 addColumn('c2c_tickets', 'removed_stage', 'TEXT');
 // How the deal is expected to come out, set by hand: win, tossup or loss (null: not set).
 addColumn('c2c_tickets', 'expectation', 'TEXT');
+// C2C notes: the status notes written for the Close to closing list. They're their own thing, not the ticket's comments
+// or notes: they aren't in the ticket's timeline and never go to Pipedrive. They're kept in the ticket's Strategy pane
+// (the C2C Notes tab) and shown on its row of the list: the latest, unless some are picked (c2c_tickets.note_ids, now ids
+// of these).
+db.exec(`CREATE TABLE IF NOT EXISTS c2c_notes (
+  id INTEGER PRIMARY KEY,
+  ticket_id INTEGER NOT NULL REFERENCES tickets(id) ON DELETE CASCADE,
+  body TEXT NOT NULL,
+  author_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT
+);
+CREATE INDEX IF NOT EXISTS c2c_notes_ticket ON c2c_notes(ticket_id);`);
+// Once: status notes used to be the ticket's own comments and notes. Each row's status note as it showed then (the ones
+// picked for it, else its latest) is copied into c2c_notes, with its author and dates, and the picks follow the copies.
+// The originals stay in the ticket's timeline as the comments and notes they are.
+if (!getSettingRaw('c2c_notes_split')) {
+  db.transaction(() => {
+    const own = db.prepare(`SELECT id, body, author_id, created_at, updated_at FROM ticket_comments
+      WHERE ticket_id = ? AND parent_id IS NULL AND kind IN ('comment', 'note') AND (target_type IS NULL OR target_type IN ('activity', 'subtask'))
+      ORDER BY created_at DESC, id DESC`);
+    const copy = db.prepare('INSERT INTO c2c_notes (ticket_id, body, author_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?)');
+    db.prepare('SELECT ticket_id, note_id, note_ids FROM c2c_tickets').all().forEach((c) => {
+      const notes = own.all(c.ticket_id);
+      let ids = null;
+      try { ids = JSON.parse(c.note_ids); } catch { /* none picked */ }
+      const picked = (Array.isArray(ids) ? ids.map(Number) : c.note_id ? [c.note_id] : []).map((id) => notes.find((n) => n.id === id)).filter(Boolean);
+      // Oldest first, so the copies' ids run in the order the notes were written.
+      const made = (picked.length ? picked : notes.slice(0, 1)).sort((a, b) => a.id - b.id)
+        .map((n) => copy.run(c.ticket_id, n.body, n.author_id, n.created_at, n.updated_at ?? null).lastInsertRowid);
+      db.prepare('UPDATE c2c_tickets SET note_id = NULL, note_ids = ? WHERE ticket_id = ?').run(picked.length ? JSON.stringify(made) : null, c.ticket_id);
+    });
+    db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('c2c_notes_split', '1')").run();
+  })();
+}
 // Recent actions someone can undo from their Alerts page (see server/actions.js): undo is the request that reverses the
 // action, guard what the record looked like right after it.
 db.exec(`CREATE TABLE IF NOT EXISTS user_actions (

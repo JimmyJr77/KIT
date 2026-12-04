@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
-import { X, ArrowUp, ArrowDown, Download, Loader2, ListPlus, Plus, ChevronDown, ChevronRight } from 'lucide-react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { X, ArrowUp, ArrowDown, Download, Loader2, ListPlus, Plus, ChevronDown, ChevronRight, ChevronsUpDown, ChevronsDownUp, ChevronUp, Trash2 } from 'lucide-react';
 import { api } from '../lib/api.js';
 import { useAuth } from '../lib/auth.jsx';
 import { fullName, shortDate, stamp, todayIso } from '../lib/format.js';
@@ -79,7 +79,7 @@ const validSort = (v) => !!SORTS[v?.key] && ['asc', 'desc'].includes(v.dir);
 
 /**
  * Close to closing: every pipeline ticket in Under Evaluation or Awarded (not yet paid), plus any added by hand, as a table to walk down. A ticket
- * stays on the list when its deal closes; its category then follows the deal and its status reads Closed. Notes are the ticket's own comments and notes.
+ * stays on the list when its deal closes; its category then follows the deal and its status reads Closed. Status notes are C2C notes: written for this list, and kept in each ticket's Strategy pane.
  */
 export default function CloseToClosing() {
   const [rows, setRows] = useState(null);
@@ -100,6 +100,8 @@ export default function CloseToClosing() {
   const [q, setQ] = useStored('c2c.q', '', { valid: (v) => typeof v === 'string' });
   const [tags, setTags] = useStoredTags('c2c');
   const [sort, setSort] = useStored('c2c.sort', { key: 'close', dir: 'asc' }, { valid: validSort, legacy: 'kit.c2c.sort' });
+  // Status notes are abridged to a few lines each unless this is on: then every note shows in full, on screen and on paper.
+  const [fullNotes, setFullNotes] = useStored('c2c.fullNotes', false, { valid: (v) => typeof v === 'boolean' });
   // A column heading sorts by it; clicking the one already sorted on reverses it.
   const sortOn = (key) => setSort(sort.key === key ? { key, dir: sort.dir === 'asc' ? 'desc' : 'asc' } : { key, dir: SORTS[key].dir });
 
@@ -136,8 +138,7 @@ export default function CloseToClosing() {
   // The rollup can be tucked away; the choice is kept on this browser. On paper it always shows.
   const [metricsOpen, setMetricsOpenState] = useState(() => { try { return localStorage.getItem('kit.c2c.metrics') !== 'hidden'; } catch { return true; } });
   const setMetricsOpen = (v) => { setMetricsOpenState(v); try { localStorage.setItem('kit.c2c.metrics', v ? 'shown' : 'hidden'); } catch { /* not kept */ } };
-  const openRow = openId && rows?.find((r) => r.ticket_id === openId);
-
+  
   // Downloaded as a PDF, the list is in the order and with the filters the page has now, on portrait sheets.
   const [building, setBuilding] = useState(false);
   const download = async () => {
@@ -202,6 +203,10 @@ export default function CloseToClosing() {
             <option value="">All close dates</option>
             {quarters.map(([k, label]) => <option key={k} value={k}>{label}</option>)}
           </select>
+          <button type="button" className="btn h-[38px] py-0" onClick={() => setFullNotes(!fullNotes)} aria-pressed={fullNotes}
+            title={fullNotes ? 'Shorten each status note to a few lines' : 'Show every status note in full'}>
+            {fullNotes ? <ChevronsDownUp size={15} /> : <ChevronsUpDown size={15} />} {fullNotes ? 'Abridge notes' : 'See all notes'}
+          </button>
           <button type="button" className="btn h-[38px] py-0" onClick={download} disabled={!rows || building} title="Download the list as a PDF, as it's ordered and narrowed now">
             {building ? <Loader2 size={15} className="animate-spin" /> : <Download size={15} />} Download
           </button>
@@ -250,7 +255,7 @@ export default function CloseToClosing() {
               {rows?.length > 0 && !sorted.length && <tr><td colSpan={9} className="px-4 py-8 text-center text-slate-400">No tickets on the list match.</td></tr>}
             </tbody>
             {sorted.map((r) => (
-              <Row key={r.ticket_id} row={r} selected={openId === r.ticket_id} onOpen={() => setOpenId(r.ticket_id)} run={run} />
+              <Row key={r.ticket_id} row={r} selected={openId === r.ticket_id} onOpen={() => setOpenId(r.ticket_id)} run={run} fullNotes={fullNotes} />
             ))}
           </table>
         </div>
@@ -258,12 +263,10 @@ export default function CloseToClosing() {
 
       {importing && <ImportDialog onClose={() => setImporting(false)} onDone={(d) => { take(d); setImporting(false); }} />}
 
-      {/* A row opens on the ticket's Strategy section alone (its open strategies are the status note); the chevrons bring the ticket's own pane out.
-          In that pane, a click on a comment or note makes it the row's status note (shift-click for several); those showing are outlined. */}
+      {/* A row opens on the ticket's Strategy section alone: its open strategies are part of the status note, and its C2C Notes tab holds
+          every C2C note, where the ones the row shows are picked. The chevrons bring the ticket's own pane out. */}
       <div className="print:hidden">
-      {openId && <TicketTimeline key={openId} ticketId={openId} initialTool="strategy" drawerOnly onClose={() => { setOpenId(null); load(); }} onChanged={load}
-        notePick={openRow && { shownIds: shownNotes(openRow).map((n) => n.id), pickedIds: openRow.note_ids,
-          onPick: (ids) => run(() => api.put(`/c2c/${openId}`, { note_ids: ids })) }} />}
+      {openId && <TicketTimeline key={openId} ticketId={openId} initialTool="strategy" drawerOnly onClose={() => { setOpenId(null); load(); }} onChanged={load} />}
       </div>
     </div>
   );
@@ -383,7 +386,7 @@ function SortHead({ k, sort, onSort, children }) {
   );
 }
 
-function Row({ row: r, selected, onOpen, run }) {
+function Row({ row: r, selected, onOpen, run, fullNotes }) {
   const status = r.closed ? CLOSED : STATUS[r.status];
   const outcome = OUTCOMES[r.outcome];
   const expectation = EXPECTATION[r.expectation];
@@ -440,7 +443,7 @@ function Row({ row: r, selected, onOpen, run }) {
       <td colSpan={9} className="px-4 pt-0 pb-3 print:px-1.5 print:pb-1.5">
         <div className="flex gap-3 rounded-r-md border-l-2 border-blue-200 bg-blue-50 py-2 pr-3 pl-3 print:gap-2 print:rounded-none print:border-slate-200 print:bg-transparent print:py-0 print:pr-0 print:pl-2">
           <div className="w-24 shrink-0 pt-0.5 text-[11px] font-semibold tracking-wide text-slate-400 uppercase print:w-16 print:text-[7px]">Status note</div>
-          <div className="min-w-0 flex-1"><Notes row={r} run={run} /></div>
+          <div className="min-w-0 flex-1"><Notes row={r} run={run} full={fullNotes} /></div>
         </div>
       </td>
     </tr>
@@ -449,22 +452,52 @@ function Row({ row: r, selected, onOpen, run }) {
 }
 
 /**
+ * Text abridged to a few lines, with a caret after it when some of it is cut off: the caret opens the text in full and
+ * closes it again. With `full` (the page set to show every note) it's all there and there's no caret. `dep` is the text,
+ * so a change to it is measured again; `wrap` puts the text inside something else (a note's edit button).
+ */
+function Abridged({ full, dep, className = '', wrap = (inner) => inner, children }) {
+  const ref = useRef(null);
+  const [open, setOpen] = useState(false);
+  const [cut, setCut] = useState(false);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el || full || open) return undefined;
+    const check = () => setCut(el.scrollHeight > el.clientHeight + 1);
+    check();
+    const seen = new ResizeObserver(check); // the column got wider or narrower
+    seen.observe(el);
+    return () => seen.disconnect();
+  }, [full, open, dep]);
+  const whole = full || open;
+  return (
+    <>
+      {wrap(<span ref={ref} className={`${whole ? 'block' : 'line-clamp-4 print:line-clamp-6'} ${className}`}>{children}</span>)}
+      {!full && (cut || open) && (
+        <button type="button" onClick={(e) => { e.stopPropagation(); setOpen(!open); }} aria-expanded={open}
+          aria-label={open ? 'Shorten this note' : 'Show all of this note'} title={open ? 'Shorten' : 'Show all of it'}
+          className="mt-0.5 flex h-4 w-6 items-center justify-center rounded text-brand-700 hover:bg-white hover:ring-1 hover:ring-slate-300 print:hidden">
+          {open ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+        </button>
+      )}
+    </>
+  );
+}
+
+/**
  * A row's status note: the ticket's open strategies (each obstacle still in the way, with the strategies for getting past it,
- * from the ticket's Strategy section), then its latest note, unless one or more are picked in the ticket's pane. Notes are the ticket's own, and
- * are written right here: Add note opens a box and sending it adds a note to the ticket, which becomes the row's status note
+ * from the ticket's Strategy section), then its latest C2C note, unless one or more are picked in the Strategy pane's C2C Notes tab. C2C notes are
+ * their own thing, apart from the ticket's comments and notes, and are written right here: Add note opens a box and sending it adds one, which becomes the row's status note
  * (it joins the picked ones when some are picked). A click on a note you wrote edits it.
  */
-function Notes({ row: r, run }) {
+function Notes({ row: r, run, full }) {
   const [editing, setEditing] = useState(null); // null, 'new', or the id of the note being edited
   const shown = shownNotes(r);
   const strategies = r.strategies || [];
   // A note that doesn't save stays in its box with the reason; one that does closes it and the list reloads.
-  const add = async (body) => {
-    const { comment } = await api.post(`/tickets/${r.ticket_id}/comments`, { kind: 'note', body });
-    setEditing(null);
-    run(() => (r.note_ids.length ? api.put(`/c2c/${r.ticket_id}`, { note_ids: [comment.id, ...r.note_ids] }) : api.get('/c2c')));
-  };
-  const edit = async (id, body) => { await api.put(`/tickets/comments/${id}`, { body }); setEditing(null); run(() => api.get('/c2c')); };
+  const add = async (body) => { await api.post(`/c2c/notes/${r.ticket_id}`, { body }); setEditing(null); run(() => api.get('/c2c')); };
+  const edit = async (id, body) => { await api.put(`/c2c/notes/${id}`, { body }); setEditing(null); run(() => api.get('/c2c')); };
+  const remove = (n) => confirm('Delete this C2C note? It can’t be brought back.') && run(async () => { await api.del(`/c2c/notes/${n.id}`); return api.get('/c2c'); });
   const text = 'text-sm break-words whitespace-pre-wrap text-slate-700 print:text-[9px]';
   return (
     <div className="space-y-2.5 print:space-y-1.5">
@@ -474,7 +507,7 @@ function Notes({ row: r, run }) {
           {/* The obstacle, a space, then its strategies one under the other with no space between them. */}
           {o.obstacle && <div title="An obstacle still open in the ticket’s Strategy section"><span className="font-semibold text-slate-900">Obstacle:</span> {o.obstacle}</div>}
           <div className={o.obstacle ? 'mt-2 print:mt-1' : ''}>
-            {o.strategies.map((s, i) => <div key={i} className="line-clamp-4 print:line-clamp-6"><span className="font-semibold text-slate-900">Strategy:</span> {s}</div>)}
+            {o.strategies.map((s, i) => <Abridged key={i} full={full} dep={s}><span className="font-semibold text-slate-900">Strategy:</span> {s}</Abridged>)}
             {!o.strategies.length && <div className="text-slate-400">No strategy yet</div>}
           </div>
         </div>
@@ -485,12 +518,20 @@ function Notes({ row: r, run }) {
         : (
           <div key={n.id} className="space-y-1">
             {n.mine
-              ? <button type="button" onClick={() => setEditing(n.id)} title="Click to edit your note"
-                  className={`-mx-1.5 block w-[calc(100%+0.75rem)] rounded px-1.5 py-0.5 text-left hover:bg-white hover:ring-1 hover:ring-slate-300 print:mx-0 print:w-full print:p-0 ${text}`}>
-                  <span className="line-clamp-4 print:line-clamp-6"><MentionText text={n.body} /></span>
-                </button>
-              : <div className={`line-clamp-4 print:line-clamp-6 ${text}`} title={n.body}><MentionText text={n.body} /></div>}
-            <div className="text-[11px] text-slate-400 print:text-[7px] print:text-slate-500">{[noteBy(n), n.updated_at && 'edited'].filter(Boolean).join(' · ')}</div>
+              ? <Abridged full={full} dep={n.body} wrap={(inner) => (
+                  <button type="button" onClick={() => setEditing(n.id)} title="Click to edit your note"
+                    className={`-mx-1.5 block w-[calc(100%+0.75rem)] rounded px-1.5 py-0.5 text-left hover:bg-white hover:ring-1 hover:ring-slate-300 print:mx-0 print:w-full print:p-0 ${text}`}>
+                    {inner}
+                  </button>
+                )}><MentionText text={n.body} /></Abridged>
+              : <Abridged full={full} dep={n.body} className={text}><MentionText text={n.body} /></Abridged>}
+            <div className="flex items-center gap-2 text-[11px] text-slate-400 print:text-[7px] print:text-slate-500">
+              <span>{[noteBy(n), n.updated_at && 'edited'].filter(Boolean).join(' · ')}</span>
+              {n.can_delete && (
+                <button type="button" onClick={() => remove(n)} aria-label="Delete this C2C note" title="Delete this note"
+                  className="rounded p-0.5 text-slate-400 hover:bg-white hover:text-red-600 print:hidden"><Trash2 size={12} /></button>
+              )}
+            </div>
           </div>
         )))}
       {editing !== 'new' && (
