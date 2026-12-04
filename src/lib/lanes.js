@@ -1,4 +1,4 @@
-// Swim lanes on the Tickets page.
+// Swim lanes on the Work Tickets page (work tickets only; pipeline tickets aren't listed there).
 //   Work tickets stay in whichever lane people put them (To-do to start).
 //   Pipeline tickets move on their own, unless locked:
 //     no activity since it was created → To-do; activity within 7 days → In work;

@@ -14,15 +14,15 @@ import { canEditTicket } from '../lib/ticketAccess.js';
 
 const money = (n) => usd(n).replace('.00', '');
 const HINT = {
-  todo: 'New tickets, and PL tickets quiet for 14+ days',
-  in_work: 'PL tickets with activity in the last 7 days',
-  stale: 'PL tickets quiet for 7–14 days',
-  done: 'Paid, lost, or finished. Work tickets archive after 14 days; paid and lost deals stay, and are in Closed deals.',
+  todo: 'New tickets, and anything not started',
+  in_work: 'Being worked on',
+  stale: 'Waiting on someone or something',
+  done: 'Finished. Archives after 14 days.',
 };
 
 /**
- * Tickets as swim lanes: To-do, In work, Stale / waiting, Done. Work tickets are dragged between lanes and archived from
- * Done. Pipeline tickets are read-only here: they move on their own from the deal's activity and status.
+ * Work tickets as swim lanes: To-do, In work, Stale / waiting, Done. They're dragged between lanes and archived from
+ * Done. The Work Tickets page lists no pipeline tickets, so none reach these lanes.
  */
 export default function TicketLanes({ tickets, onOpen, onOpenStep, onChanged }) {
   const [board, setBoard] = useState(tickets);

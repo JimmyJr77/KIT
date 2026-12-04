@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { Search, Package, CheckSquare, CheckCircle2, MessageSquare, Paperclip, ListOrdered, UserRound, Plus, ArrowDownAZ, Columns3, Ticket as TicketIcon, DollarSign, Zap, MapPin } from 'lucide-react';
+import { Search, Package, CheckSquare, CheckCircle2, MessageSquare, Paperclip, ListOrdered, UserRound, Plus, ArrowDownAZ, Columns3, MapPin } from 'lucide-react';
 import { api } from '../lib/api.js';
 import { useAuth } from '../lib/auth.jsx';
 import { ago, fullStamp, ticketKind } from '../lib/format.js';
@@ -15,7 +15,7 @@ import NextStepBadge from '../components/NextStepBadge.jsx';
 import NextStepQuick from '../components/NextStepQuick.jsx';
 import { LabelList } from '../components/Labels.jsx';
 
-/** Every master ticket the user created or has priorities on. */
+/** Work Tickets: every work ticket the user created or has priorities on. Pipeline tickets aren't listed here; they're on the BD Pipeline. */
 export default function Tickets() {
   const { user } = useAuth();
   const [params, setParams] = useSearchParams();
@@ -30,22 +30,15 @@ export default function Tickets() {
   const [creating, setCreating] = useState(false);
   // Alphabetical cards or swim lanes.
   const [view, setView] = useStored('tickets.view', 'az', { valid: (v) => ['az', 'lanes'].includes(v), legacy: 'kit.tickets.view' });
-  // Which ticket types show: bid, work, or both.
-  const [types, setTypes] = useStored('tickets.types', ['bid', 'work'], { valid: (v) => Array.isArray(v) && v.every((x) => ['bid', 'work'].includes(x)), legacy: 'kit.tickets.types' });
-  // Group the A–Z cards by territory or BD director, and narrow to one territory or one person.
-  const [groupBy, setGroupBy] = useStored('tickets.group', 'none', { valid: (v) => ['none', 'territory', 'director'].includes(v), legacy: 'kit.tickets.group' });
-  const [territory, setTerritory] = useStored('tickets.territory', '', text);
+  // Narrow to one person's tickets. (Work tickets have no territory or BD director to filter or group by.)
   const [person, setPerson] = useStored('tickets.person', '', text); // someone on the chosen team (or anyone, with all teams)
   const users = useApi('/users');
-  const territories = useApi('/territories');
-  // A kept team or territory that's since been deleted goes back to all of them (PersonSelect does the same for the person).
+  // A kept team that's since been deleted goes back to all of them (PersonSelect does the same for the person).
   usePrune(teamId, setTeamId, teams.data ? teams.data.teams.map((t) => t.id) : null);
-  usePrune(territory, setTerritory, territories.data ? ['none', ...territories.data.territories.map((t) => t.id)] : null);
-  const toggleType = (k) => setTypes((ts) => (ts.includes(k) ? ts.filter((x) => x !== k) : [...ts, k]));
   const openId = Number(params.get('open')) || null;
 
   const load = () => {
-    const p = new URLSearchParams({ scope, q });
+    const p = new URLSearchParams({ scope, q, kind: 'work' }); // work tickets only: pipeline tickets are on the BD Pipeline
     if (scope !== 'mine' && teamId) p.set('team', teamId);
     return api.get(`/tickets?${p}`).then((d) => setTickets(d.tickets));
   };
@@ -61,16 +54,13 @@ export default function Tickets() {
   const openStep = setQuick;
   const openOnStep = (t) => setParams({ open: String(t.id), activity: String(t.next_step?.id ?? 0) });
   const activityParam = params.get('activity');
-  // Archived tickets leave both views: work tickets are in the Done archive, pipeline tickets in Closed deals.
-  const ofType = (tickets || []).filter((t) => types.includes(t.ticket_type === 'work' ? 'work' : 'bid'))
-    .filter((t) => !territory || (territory === 'none' ? !t.territory_id : t.territory_id === Number(territory)))
-    .filter((t) => !person || t.bd_director_id === Number(person) || t.created_by === Number(person));
-  const live = ofType.filter((t) => !t.archived)
+  // Archived tickets leave both views: they're in the Done archive.
+  const live = (tickets || []).filter((t) => !person || t.created_by === Number(person)).filter((t) => !t.archived)
     .sort((a, b) => a.opportunity_title.localeCompare(b.opportunity_title, undefined, { sensitivity: 'base' }));
 
   return (
     <div className="space-y-5 p-8">
-      <PageHeader title="Tickets" subtitle="Master tickets you own or work on. Select one for its timeline.">
+      <PageHeader title="Work Tickets" subtitle="Work tickets you own or work on. Select one for its timeline. Pipeline tickets are on the BD Pipeline.">
         {/* Team and the toggle share one height (h-9). Team narrows All tickets. */}
         <select className="input h-9 w-44 py-0" value={teamId} onChange={(e) => setTeamId(e.target.value)} disabled={scope === 'mine'}
           aria-label="Team" title={scope === 'mine' ? 'Team applies to All tickets' : 'Team'}>
@@ -84,13 +74,13 @@ export default function Tickets() {
           ))}
         </div>
         <button type="button" className="btn h-9 text-sm" onClick={() => navigate('/tickets/done')}
-          title="Every finished work ticket, including those that left this page after 14 days in Done. Pipeline tickets are in Closed deals.">
+          title="Every finished work ticket, including those that left this page after 14 days in Done.">
           <CheckCircle2 size={15} /> Done archive
         </button>
       </PageHeader>
 
       <div className="flex flex-wrap items-end gap-3">
-        <button type="button" onClick={() => setCreating(true)} title="New ticket" aria-label="New ticket"
+        <button type="button" onClick={() => setCreating(true)} title="New work ticket" aria-label="New work ticket"
             className="btn-primary h-[38px] w-[38px] shrink-0 p-0"><Plus size={18} /></button>
         <div className="relative w-full max-w-md">
           <Search size={15} className="absolute top-2.5 left-3 text-slate-400" />
@@ -104,54 +94,24 @@ export default function Tickets() {
             </button>
           ))}
         </div>
-        <div className="flex h-[38px] gap-0.5 rounded-md bg-white p-0.5 text-sm ring-1 ring-slate-300" role="group" aria-label="Ticket types">
-          {[['bid', 'Pipeline tickets'], ['work', 'Work tickets']].map(([k, l]) => {
-            const on = types.includes(k);
-            return (
-              <button key={k} type="button" aria-pressed={on} onClick={() => toggleType(k)} title={`${on ? 'Hide' : 'Show'} ${l.toLowerCase()}`} aria-label={l}
-                className={`grid w-[34px] place-items-center rounded ${on ? 'bg-brand-600 text-white' : 'text-slate-400 hover:text-slate-700'}`}>
-                <TicketTypeIcon kind={k} dim={!on} />
-              </button>
-            );
-          })}
-        </div>
-        <select className="input h-[38px] w-48 py-0 text-sm" value={territory} onChange={(e) => setTerritory(e.target.value)} aria-label="Territory">
-          <option value="">All territories</option>
-          {(territories.data?.territories || []).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
-          <option value="none">No territory</option>
-        </select>
         <PersonSelect users={users.data?.users} team={scope === 'mine' ? null : teams.data?.teams.find((t) => t.id === Number(teamId))}
           value={person} onChange={setPerson} className="h-[38px] w-48" />
-        {view === 'az' && (
-          <select className="input h-[38px] w-44 py-0 text-sm" value={groupBy} onChange={(e) => setGroupBy(e.target.value)} aria-label="Group cards by">
-            <option value="none">A–Z, no grouping</option>
-            <option value="territory">By territory</option>
-            <option value="director">By BD director</option>
-          </select>
-        )}
       </div>
 
       {tickets && !live.length && (
         <div className="rounded-xl border border-dashed border-slate-300 bg-white py-16 text-center text-slate-400">
           <Package size={28} className="mx-auto mb-2 text-slate-300" />
-          {!types.length ? 'Turn on pipeline or work tickets to see them.' : q ? 'No tickets match your search.' : types.length === 1 ? `No ${types[0] === 'bid' ? 'pipeline' : types[0]} tickets here.` : scope === 'mine'
-            ? `No master tickets yet, ${user.first_name}. They appear here once you create a priority or are assigned to one.`
-            : 'No master tickets yet.'}
+          {q ? 'No work tickets match your search.' : scope === 'mine'
+            ? `No work tickets yet, ${user.first_name}. They appear here once you create one or are assigned to a priority on one.`
+            : 'No work tickets yet.'}
         </div>
       )}
 
       {view === 'lanes' && tickets && live.length > 0 && <TicketLanes tickets={live} onOpen={open} onOpenStep={openStep} onChanged={load} />}
 
-      {view === 'az' && groupsOf(live, groupBy).map((g) => (
-        <section key={g.key} className="space-y-2">
-          {g.label && (
-            <h2 className="flex items-center gap-2 text-sm font-semibold text-slate-700">
-              {groupBy === 'territory' ? <MapPin size={14} className="text-teal-600" /> : <UserRound size={14} className="text-slate-500" />}
-              {g.label} <span className="text-xs font-normal text-slate-400">{g.tickets.length} ticket{g.tickets.length === 1 ? '' : 's'}</span>
-            </h2>
-          )}
+      {view === 'az' && (
       <div className="grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(19rem,1fr))]">
-        {g.tickets.map((t) => (
+        {live.map((t) => (
           <div key={t.id} className="relative">
           <button type="button" onClick={() => open(t.id)}
             className={`flex h-full w-full flex-col rounded-xl border bg-white p-4 pr-12 text-left shadow-sm transition hover:border-brand-500 hover:shadow-md ${openId === t.id ? 'border-brand-500 ring-2 ring-brand-100' : 'border-slate-200'}`}>
@@ -192,12 +152,11 @@ export default function Tickets() {
           </div>
         ))}
       </div>
-        </section>
-      ))}
+      )}
 
 
       {creating && (
-        <NewTicketPanel onClose={() => setCreating(false)}
+        <NewTicketPanel workOnly onClose={() => setCreating(false)}
           onCreated={(t) => { setCreating(false); load(); open(t.id); }} />
       )}
 
@@ -218,41 +177,9 @@ function Stat({ icon: Icon, n, label, plural, accent }) {
   );
 }
 
-/** A ticket with a badge in its lower right: a green dollar for pipeline tickets, a yellow lightning bolt for work tickets. */
-function TicketTypeIcon({ kind, dim }) {
-  const bid = kind === 'bid';
-  const Badge = bid ? DollarSign : Zap;
-  return (
-    <span className="relative inline-block h-[18px] w-[18px]" aria-hidden="true">
-      <TicketIcon size={16} className="absolute top-0 left-0" />
-      <span className={`absolute -right-0.5 -bottom-0.5 grid h-[11px] w-[11px] place-items-center rounded-full ring-[1.5px] ring-white
-        ${bid ? 'bg-emerald-500 text-white' : 'bg-amber-400 text-amber-950'} ${dim ? 'opacity-60' : ''}`}>
-        <Badge size={8} strokeWidth={3} fill={bid ? 'none' : 'currentColor'} />
-      </span>
-    </span>
-  );
-}
-
-/**
- * The A–Z cards as groups: one unlabeled group, or one per territory (in the territory list's order) or per BD
- * director (by name). Tickets without one come last. Cards stay A–Z within each group.
- */
-function groupsOf(tickets, by) {
-  if (by !== 'territory' && by !== 'director') return [{ key: 'all', label: null, tickets }];
-  const groups = new Map();
-  tickets.forEach((t) => {
-    const [key, label, order] = by === 'territory'
-      ? (t.territory_id ? [`t${t.territory_id}`, t.territory_name, t.territory_position] : ['none', 'No territory', Infinity])
-      : (t.bd_director_id ? [`d${t.bd_director_id}`, `${t.director_first_name} ${t.director_last_name}`, `${t.director_last_name} ${t.director_first_name}`] : ['none', 'No BD director', '\uffff']);
-    if (!groups.has(key)) groups.set(key, { key, label, order, tickets: [] });
-    groups.get(key).tickets.push(t);
-  });
-  return [...groups.values()].sort((a, b) => (typeof a.order === 'number' ? a.order - b.order : String(a.order).localeCompare(String(b.order))));
-}
-
 /**
  * Narrow the tickets to one person: everyone on the chosen team ("All BD", say), or everyone at all with no team
- * chosen. A ticket is theirs when they're its BD director or its owner.
+ * chosen. A ticket is theirs when they own it.
  */
 function PersonSelect({ users, team, value, onChange, className = '' }) {
   const people = (users || []).filter((u) => u.active !== 0 && (!team || (u.teams || []).some((x) => x.id === team.id)))

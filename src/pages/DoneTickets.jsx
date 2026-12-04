@@ -17,7 +17,7 @@ const money = (n) => (n == null ? '—' : usd(Math.round(n)).replace('.00', ''))
 const ownerOf = (t) => (t.owner_first_name ? `${t.owner_first_name} ${t.owner_last_name}` : null);
 
 /**
- * Every work ticket in the Tickets page's Done lane. Work tickets leave the Tickets page 14 days after reaching Done, or
+ * Every work ticket in the Work Tickets page's Done lane. Work tickets leave the Work Tickets page 14 days after reaching Done, or
  * sooner when moved here by hand, and this is where they can all still be found, sorted and filtered. Newest first.
  * Pipeline tickets aren't here: paid and lost deals are in Closed deals.
  */
@@ -70,11 +70,11 @@ export default function DoneTickets() {
   return (
     <div className="space-y-5 p-8">
       <PageHeader title="Done archive" subtitle="Every work ticket that reached Done. Select one for its timeline.">
-        <Link to="/tickets" className="btn h-9"><ArrowLeft size={15} /> Tickets</Link>
+        <Link to="/tickets" className="btn h-9"><ArrowLeft size={15} /> Work Tickets</Link>
       </PageHeader>
       <p className="-mt-2 text-xs text-slate-500">
-        Work tickets leave the Tickets page {ARCHIVE_AFTER_DAYS} days after reaching Done, or sooner when moved here by hand. Pipeline tickets are not here: paid and lost deals are in <Link to="/closed-deals" className="text-brand-700 hover:underline">Closed deals</Link>, and won ones are contracts in Delivery.
-        {tickets && ` ${onBoard} of ${tickets.length} are still on the Tickets page.`}
+        Work tickets leave the Work Tickets page {ARCHIVE_AFTER_DAYS} days after reaching Done, or sooner when moved here by hand. Pipeline tickets are not here: paid and lost deals are in <Link to="/closed-deals" className="text-brand-700 hover:underline">Closed deals</Link>, and won ones are contracts in Delivery.
+        {tickets && ` ${onBoard} of ${tickets.length} are still on the Work Tickets page.`}
       </p>
 
       <div className="panel flex flex-wrap items-end gap-3">
@@ -84,7 +84,7 @@ export default function DoneTickets() {
         </div>
         <select className="input w-56" value={where} onChange={(e) => setWhere(e.target.value)} aria-label="Where it is">
           <option value="">On the page and archived</option>
-          <option value="board">Still on the Tickets page</option>
+          <option value="board">Still on the Work Tickets page</option>
           <option value="archived">Archived from the page</option>
         </select>
         <select className="input w-44" value={territory} onChange={(e) => setTerritory(e.target.value)} aria-label="Territory">
@@ -112,7 +112,7 @@ export default function DoneTickets() {
             <thead className="bg-slate-50 text-left text-xs text-slate-500 uppercase">
               <tr>
                 {header('title', 'Ticket')}{header('owner', 'Owner')}
-                {header('territory', 'Territory')}{header('value', 'Value', 'text-right')}{header('done', 'Done')}<th className="px-4 py-3">Tickets page</th>
+                {header('territory', 'Territory')}{header('value', 'Value', 'text-right')}{header('done', 'Done')}<th className="px-4 py-3">Work Tickets page</th>
               </tr>
             </thead>
             <tbody>

@@ -16,7 +16,7 @@ const NAV = [
   { to: '/events', label: 'Events', icon: CalendarDays },
   { to: '/travel', label: 'Travel', icon: Plane },
   { to: '/priorities', label: 'Priorities', icon: ListChecks },
-  { to: '/tickets', label: 'Tickets', icon: Ticket },
+  { to: '/tickets', label: 'Work Tickets', icon: Ticket },
   { to: '/pipeline', label: 'BD Pipeline', icon: SquareKanban },
   { to: '/delivery', label: 'Delivery', icon: BriefcaseBusiness },
   { to: '/closed-deals', label: 'Closed deals', icon: FolderArchive },

@@ -53,13 +53,13 @@ export function TicketTypeChoice({ value, onChange, pipelineClosed }) {
 /**
  * Create a ticket on its own, without a priority. With `bidOnly` (the BD Pipeline) it's always a Pipeline Ticket,
  * starting in `stage` when given, on `pipeline` ({ id, statuses }; the default pipeline when not given, or when that one
- * no longer takes tickets). Calls onCreated(ticket) once saved.
+ * no longer takes tickets). With `workOnly` (the Work Tickets page) it's always a Work Ticket. Calls onCreated(ticket) once saved.
  */
-export default function NewTicketPanel({ bidOnly, stage = '', pipeline: asked = null, onClose, onCreated }) {
+export default function NewTicketPanel({ bidOnly, workOnly, stage = '', pipeline: asked = null, onClose, onCreated }) {
   const meta = useApi('/priorities/meta');
   const pipeline = asked && !asked.closed ? asked : (meta.data?.pipelines || []).find((p) => !p.closed) || null;
   const { user } = useAuth();
-  const [form, setForm] = useState({ ticket_type: 'bid', opportunity_title: '', organization: '', work_team_id: user.teams?.length === 1 ? user.teams[0].id : '', pipeline_status: stage, value: '' });
+  const [form, setForm] = useState({ ticket_type: workOnly ? 'work' : 'bid', opportunity_title: '', organization: '', work_team_id: user.teams?.length === 1 ? user.teams[0].id : '', pipeline_status: stage, value: '' });
   // A BD director creating a pipeline ticket directs it by default, in their territory when they cover just one.
   const [assign, setAssign] = useState({
     bd_director_id: user.teams?.some((t) => t.name === 'BD') ? user.id : '',
@@ -95,7 +95,7 @@ export default function NewTicketPanel({ bidOnly, stage = '', pipeline: asked = 
   const close = () => { if (!dirty || confirm('Discard this new ticket?')) onClose(); };
 
   return (
-    <SidePanel title={bidOnly ? 'New pipeline ticket' : 'New ticket'} subtitle="Add priorities and comments once it’s created." onClose={close}
+    <SidePanel title={bidOnly ? 'New pipeline ticket' : workOnly ? 'New work ticket' : 'New ticket'} subtitle="Add priorities and comments once it’s created." onClose={close}
       footer={(
         <div className="space-y-2">
           {error && <p className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
@@ -103,7 +103,7 @@ export default function NewTicketPanel({ bidOnly, stage = '', pipeline: asked = 
         </div>
       )}>
       <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); save(); }}>
-        {!bidOnly && <TicketTypeChoice value={form.ticket_type} onChange={(k) => set('ticket_type', k)} pipelineClosed={pipelineClosed} />}
+        {!bidOnly && !workOnly && <TicketTypeChoice value={form.ticket_type} onChange={(k) => set('ticket_type', k)} pipelineClosed={pipelineClosed} />}
         <div>
           <label className="label">{isWork ? 'Title *' : 'Opportunity title *'}</label>
           <input className="input" autoFocus value={form.opportunity_title} onChange={(e) => set('opportunity_title', e.target.value)} />

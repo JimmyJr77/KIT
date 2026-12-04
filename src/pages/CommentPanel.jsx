@@ -200,7 +200,7 @@ function NewThreadPane({ options = [], member, onClose, onPosted }) {
               </optgroup>
             ))}
           </select>
-          <p className="mt-1 text-[11px] text-slate-400">For a comment about the master ticket as a whole, use its timeline on the Tickets page.</p>
+          <p className="mt-1 text-[11px] text-slate-400">For a comment about the master ticket as a whole, open its timeline.</p>
         </div>
         <div>
           <label className="label">Your comment</label>

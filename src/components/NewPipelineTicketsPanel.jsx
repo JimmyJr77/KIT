@@ -5,7 +5,7 @@ import { useApi } from '../lib/data.js';
 
 /**
  * Admins: whether anyone, admins included, can create pipeline tickets in KIT. Turned off, the ways of creating one are
- * greyed out on the BD Pipeline, Tickets and Weekly Priorities, and the server refuses them.
+ * greyed out on the BD Pipeline and Weekly Priorities, and the server refuses them.
  */
 export default function NewPipelineTicketsPanel() {
   const meta = useApi('/priorities/meta');
@@ -41,7 +41,7 @@ export default function NewPipelineTicketsPanel() {
           <span>
             <span className="font-medium">Allow new pipeline tickets</span>
             <span className="block text-xs text-slate-500">
-              {closed ? 'Off: creating one is greyed out on the BD Pipeline, Tickets and Weekly Priorities.' : 'On: anyone can create them.'}
+              {closed ? 'Off: creating one is greyed out on the BD Pipeline and Weekly Priorities.' : 'On: anyone can create them.'}
             </span>
           </span>
         </label>

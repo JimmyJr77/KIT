@@ -91,7 +91,7 @@ function GeneralView() {
 }
 
 /**
- * Focus: while it's on, the Dashboard, Reports, Priorities, Travel, Tickets, the BD Pipeline and Delivery show you only
+ * Focus: while it's on, the Dashboard, Reports, Priorities, Travel, Work Tickets, the BD Pipeline and Delivery show you only
  * what you're tied to or mentioned in (the server narrows them: see server/focus.js). Saved as soon as it's switched.
  */
 function FocusPanel() {
@@ -117,7 +117,7 @@ function FocusPanel() {
         <div>
           <h2 className="section-title flex items-center gap-2"><Crosshair size={16} className={on ? 'text-brand-600' : 'text-slate-400'} /> Focus</h2>
           <p className="mt-1 max-w-2xl text-xs text-slate-500">
-            Show only what’s yours. With Focus on, the Dashboard, Reports, Priorities, Travel, Tickets, BD Pipeline and Delivery
+            Show only what’s yours. With Focus on, the Dashboard, Reports, Priorities, Travel, Work Tickets, BD Pipeline and Delivery
             keep to what you own, are assigned to, follow or have posted on, and anything you’re @mentioned in. Everything else is
             still there when you turn it off. Only you see this.
           </p>
