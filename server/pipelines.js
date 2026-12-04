@@ -79,6 +79,23 @@ export function reportStager() {
   return { of, ofTicket: (id, stage) => of(pipelineOf.get(id), stage) };
 }
 
+/**
+ * The stage a ticket's deal sits in, in Pipedrive, while the ticket is in `name` on `pipelineId`: the stage itself when
+ * Pipedrive has it. A stage that's KIT's own (made in KIT and not set to sync) goes to the standard stage it's
+ * associated with (the one reports blend it into), when Pipedrive has that one on the pipeline. Null when there's
+ * nowhere to put the deal: a stage of its own in reports, one reports leave out, or one still waiting to be made there.
+ */
+export function pipedriveStage(pipelineId, name) {
+  if (pipelineId == null || !name) return null;
+  const find = db.prepare('SELECT name, pipedrive_id, sync, reports_as FROM pipeline_stages WHERE pipeline_id = ? AND name = ?');
+  const s = find.get(pipelineId, name);
+  if (!s) return null;
+  if (s.pipedrive_id) return { name: s.name, pipedrive_id: s.pipedrive_id, own: false };
+  if (s.sync || !BLEND_STAGES.includes(s.reports_as)) return null;
+  const to = find.get(pipelineId, s.reports_as);
+  return to?.pipedrive_id ? { name: to.name, pipedrive_id: to.pipedrive_id, own: true } : null;
+}
+
 /** Where a new pipeline ticket goes when none is chosen: KIT's own while it's allowed, else Pipedrive's first pipeline. */
 export const defaultPipeline = () => listPipelines().find((p) => !p.closed);
 

@@ -930,7 +930,8 @@ addColumn('pipeline_stages', 'pipedrive_order', 'INTEGER');
 addColumn('pipeline_stages', 'pipedrive_name', 'TEXT');
 // Two choices made for a stage added in KIT (see routes/stages.js and pipelines.js):
 //   sync: whether it goes to Pipedrive as a stage of that pipeline with the next send. Off (the default for a stage made
-//     in KIT), it's KIT's own: tickets in it stay, in Pipedrive, in the stage they were in.
+//     in KIT), it's KIT's own: in Pipedrive, a ticket's deal moves to the standard stage reports_as names (see
+//     pipedriveStage in pipelines.js), or stays in the stage it was in when reports_as names none.
 //   reports_as: how reports count tickets in it. A standard stage's name blends them into that stage; 'own' makes the
 //     stage a step of its own in the reports; null leaves them out (as with any stage Pipedrive has that isn't standard).
 addColumn('pipeline_stages', 'sync', 'INTEGER NOT NULL DEFAULT 1');

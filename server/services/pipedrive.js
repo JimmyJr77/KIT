@@ -26,7 +26,7 @@ import {
 } from './pipedriveFields.js';
 import { readProjects, writeProjects } from './pipedriveProjects.js';
 import { holdConflicts } from './pipedriveConflicts.js';
-import { listPipelines, KIT_STAGES, refreshReportStages } from '../pipelines.js';
+import { listPipelines, KIT_STAGES, refreshReportStages, pipedriveStage } from '../pipelines.js';
 
 const API = process.env.PIPEDRIVE_API_URL || 'https://api.pipedrive.com/v1';
 // Pipedrive calls it the API token; either name works. Stray spaces or quotes from pasting are ignored.
@@ -790,6 +790,11 @@ function write({ users, pipelines, stages, deals, persons, organizations, partic
     let t = ticketByPd.get(d.id) || ticketByTitle.get(view.opportunity_title);
     // A shared field changed in KIT and not in Pipedrive keeps KIT's value (it's sent).
     const kept = merged(withCustom(t), view, tracked);
+    // A ticket in a stage that's KIT's own stays there while its deal sits in the stage that one is associated with.
+    if (t && t.pipeline_id === pipelineId && kept.pipeline_status !== t.pipeline_status) {
+      const to = pipedriveStage(t.pipeline_id, t.pipeline_status);
+      if (to?.own && to.name === view.pipeline_status) kept.pipeline_status = t.pipeline_status;
+    }
     const fields = { ...kept, ...other };
     // Custom fields KIT changed and hasn't sent keep KIT's text.
     const customOut = custom.map((f) => (f.key && kept[cfKey(f.key)] !== view[cfKey(f.key)] ? { ...f, value: kept[cfKey(f.key)] } : f));

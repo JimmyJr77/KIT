@@ -18,6 +18,7 @@ import {
 import { fieldByKey, fieldByName, fieldValue, labelIds, saveOptions, withCustom, customKeyOf, customDealFields, ACCOUNT_FIELD } from './pipedriveFields.js';
 import { projectView, taskView, projectActivityView, PROJECT_TRACKED, DTASK_TRACKED, DACT_TRACKED, PROJECT_STATUS_OF } from './pipedriveProjects.js';
 import { noteConflict } from './pipedriveConflicts.js';
+import { pipedriveStage } from '../pipelines.js';
 
 const TIME_ZONE = process.env.PIPEDRIVE_TIME_ZONE || 'America/New_York';
 
@@ -122,7 +123,12 @@ function shown(field, v) {
 }
 const changeList = (row, keys) => {
   const snap = json.parse(row.pipedrive_snapshot, {});
-  return keys.map((k) => ({ field: k, label: fieldLabel(k), from: shown(k, snap[k]), to: shown(k, row[k]) }));
+  // A stage that's KIT's own is shown as the stage the deal goes to in Pipedrive.
+  const to = (k) => {
+    const stage = k === 'pipeline_status' ? pipedriveStage(row.pipeline_id, row[k]) : null;
+    return stage?.own ? `${stage.name} (${row[k]} in KIT)` : shown(k, row[k]);
+  };
+  return keys.map((k) => ({ field: k, label: fieldLabel(k), from: shown(k, snap[k]), to: to(k) }));
 };
 const short = (t, n = 90) => { const s = String(t || '').replace(/\s+/g, ' ').trim(); return s.length > n ? `${s.slice(0, n - 1)}…` : s; };
 
@@ -148,14 +154,17 @@ const DFILE_SQL = `SELECT f.*, p.pipedrive_project_id AS project_id, p.ticket_id
 
 /** With `auto`, followers and people only on deals where they changed. Deletions go either way. */
 /**
- * A deal's changed fields, less its stage while the ticket sits in a stage that's KIT's own (made in KIT and not set to
- * sync): there's nowhere in Pipedrive to move the deal to, so it stays in the stage it was in there.
+ * A deal's changed fields. While the ticket sits in a stage that's KIT's own (made in KIT and not set to sync), its stage
+ * goes only when the deal has somewhere to move to: the standard stage the KIT stage is associated with (see
+ * pipedriveStage), and only until the deal is there. With no such stage, the deal stays in the stage it was in.
  */
 function sendable(t, fields) {
   if (fields.includes('probability') && !probabilityOn(t.pipeline_id)) fields = fields.filter((f) => f !== 'probability');
   if (!fields.includes('pipeline_status')) return fields;
   const own = db.prepare('SELECT 1 FROM pipeline_stages WHERE pipeline_id = ? AND name = ? AND pipedrive_id IS NULL AND sync = 0').get(t.pipeline_id, t.pipeline_status);
-  return own ? fields.filter((f) => f !== 'pipeline_status') : fields;
+  if (!own) return fields;
+  const to = pipedriveStage(t.pipeline_id, t.pipeline_status);
+  return to && !same(to.name, json.parse(t.pipedrive_snapshot, {}).pipeline_status) ? fields : fields.filter((f) => f !== 'pipeline_status');
 }
 
 /**
@@ -730,8 +739,8 @@ async function send({ out, tickets }, phase) {
   // probability and status; its other fields follow below as changes, and its notes, activities, files and people with
   // the next send.
   if (out.dealsNew?.length) {
-    const stageId = (t) => (t.pipeline_status && t.pipeline_status !== 'Lost'
-      ? db.prepare('SELECT pipedrive_id FROM pipeline_stages WHERE pipeline_id = ? AND name = ? AND pipedrive_id IS NOT NULL').get(t.pipeline_id, t.pipeline_status)?.pipedrive_id ?? null : null);
+    // A ticket in a stage that's KIT's own starts its deal in the stage that one is associated with.
+    const stageId = (t) => (t.pipeline_status && t.pipeline_status !== 'Lost' ? pipedriveStage(t.pipeline_id, t.pipeline_status)?.pipedrive_id ?? null : null);
     for (const [i, n] of out.dealsNew.entries()) {
       phase(`Creating deals (${i + 1} of ${out.dealsNew.length})`);
       const t = db.prepare('SELECT * FROM tickets WHERE id = ?').get(n.ticket_id);
@@ -789,8 +798,11 @@ async function send({ out, tickets }, phase) {
         const body = {};
         const sentFields = [];
         const agreed = []; // fields Pipedrive already holds as KIT does
+        // The stage as Pipedrive holds it: for a stage that's KIT's own, the standard stage it's associated with.
+        const stage = t.pipeline_status && t.pipeline_status !== 'Lost' ? pipedriveStage(t.pipeline_id, t.pipeline_status) : null;
+        const theirs = (f) => (f === 'pipeline_status' && stage ? stage.name : t[f]);
         for (const f of d.fields) {
-          if (same(now[f], t[f])) { agreed.push(f); continue; } // both sides already agree: nothing to send, the snapshot just catches up
+          if (same(now[f], theirs(f))) { agreed.push(f); continue; } // both sides already agree: nothing to send, the snapshot just catches up
           if (!same(now[f], snap[f])) {
             conflict({ kind: 'deal', tbl: 'tickets', id: t.id, field: f, ticket_id: t.id, title: t.opportunity_title, kit: t[f], pipedrive: now[f], snapshot: snap[f] });
             troubled.add(t.id); continue;
@@ -814,7 +826,6 @@ async function send({ out, tickets }, phase) {
             if (v === 'lost' && t.lost_reason) body.lost_reason = t.lost_reason;
           } else if (f === 'pipeline_status') {
             if (v === 'Lost') { if (t.deal_status !== 'lost') body.status = 'lost'; } else if (v) {
-              const stage = db.prepare('SELECT pipedrive_id FROM pipeline_stages WHERE pipeline_id = ? AND name = ? AND pipedrive_id IS NOT NULL').get(t.pipeline_id, v);
               if (!stage) { skip(t.id, `${t.opportunity_title}: Pipedrive has no "${v}" stage in this pipeline`); continue; }
               body.stage_id = stage.pipedrive_id;
               if (snap.pipeline_status === 'Lost' && t.deal_status === 'open') body.status = 'open';
@@ -846,7 +857,7 @@ async function send({ out, tickets }, phase) {
         }
         if (!sentFields.length && !agreed.length) return;
         if (sentFields.length) await call(`deals/${t.pipedrive_id}`, {}, { method: 'PATCH', body, v2: true });
-        const next = { ...snap, ...Object.fromEntries([...sentFields, ...agreed].map((f) => [f, t[f] ?? null])) };
+        const next = { ...snap, ...Object.fromEntries([...sentFields, ...agreed].map((f) => [f, theirs(f) ?? null])) };
         db.prepare('UPDATE tickets SET pipedrive_snapshot = ? WHERE id = ?').run(snapshotOf(next, tracked), t.id);
         if (sentFields.length) count('deals');
       }, t.id);

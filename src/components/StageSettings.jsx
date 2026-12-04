@@ -74,7 +74,7 @@ export default function StageSettings({ pipeline, onChanged }) {
             <span className="block text-xs text-slate-500">
               {s?.pipedrive_id ? 'Pipedrive has this stage, so it stays in sync.'
                 : form.sync ? 'Queued: it’s made as a new stage of this pipeline in Pipedrive with the next send.'
-                  : 'Off: the stage is KIT’s own. In Pipedrive, deals in it stay in the stage they were in.'}
+                  : 'Off: the stage is KIT’s own. In Pipedrive, a deal moved into it goes to the stage it counts as in reports, chosen below. With no such stage, it stays where it was.'}
             </span>
           </span>
         </label>}
@@ -90,6 +90,12 @@ export default function StageSettings({ pipeline, onChanged }) {
               {form.reports_as === OWN ? 'Reports show it as a new step in the process, where it sits in this list.'
                 : form.reports_as ? `Its tickets blend into ${form.reports_as} in every report.` : 'Its tickets aren’t counted in pipeline reports.'}
             </p>
+            {/* Reassigning a KIT-only stage moves the deals of the tickets in it, in Pipedrive, to the new stage. */}
+            {form.mode === 'edit' && !kit && !s.pipedrive_id && !form.sync && s.tickets > 0 && choices.includes(form.reports_as) && form.reports_as !== (s.reports_as ?? LEFT_OUT) && (
+              <p className="mt-1 text-xs text-amber-700">
+                Saving moves the {s.tickets === 1 ? 'deal of the 1 ticket' : `deals of the ${s.tickets} tickets`} in this stage to {form.reports_as} in Pipedrive with the next send. The tickets stay in {s.name} here.
+              </p>
+            )}
           </div>
         )}
         <div className="flex items-center gap-2">
